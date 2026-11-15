@@ -624,23 +624,25 @@ def is_fresh(snapshot: StatusSnapshot, max_age_seconds: int) -&amp;gt; bool:
         &lt;h2&gt;What I learned&lt;/h2&gt;
         &lt;h3&gt;Keep partial states in the domain layer, not just at the edges&lt;/h3&gt;&lt;p&gt;Don’t convert unknowns to defaults at the boundary. Let domain logic operate on sealed types. If you must produce a single number, force policy conversion in a dedicated function so that the decision is auditable.&lt;/p&gt;
         &lt;h3&gt;Policy example&lt;/h3&gt;&lt;pre&gt;&lt;code&gt;public final class AggregationPolicy {
-public static double conservativeAverage(List&amp;lt;ScoreOrUnknown&amp;gt; dims) {
-int count = 0;
-double sum = 0.0;
-for (ScoreOrUnknown d : dims) {
-switch (d) {
-case Score sc         -&amp;gt; { sum += sc.value(); count++; }
-case Missing miss     -&amp;gt; { /* exclude; track missing elsewhere */ }
-case Unverifiable unv -&amp;gt; { /* exclude; track unverifiable */ }
-}
-}
-if (count == 0) return Double.NaN; // no numeric evidence
-return sum / count;
-}
-public static boolean okToDisplay(List&amp;lt;ScoreOrUnknown&amp;gt; dims) {
-long unknowns = dims.stream().filter(x -&amp;gt; !(x instanceof Score)).count();
-return unknowns == 0; // or choose a threshold
-}
+
+    public static double conservativeAverage(List&amp;lt;ScoreOrUnknown&amp;gt; dims) {
+        int count = 0;
+        double sum = 0.0;
+        for (ScoreOrUnknown d : dims) {
+            switch (d) {
+                case Score sc         -&amp;gt; { sum += sc.value(); count++; }
+                case Missing miss     -&amp;gt; { /* exclude; track missing elsewhere */ }
+                case Unverifiable unv -&amp;gt; { /* exclude; track unverifiable */ }
+            }
+        }
+        if (count == 0) return Double.NaN; // no numeric evidence
+        return sum / count;
+    }
+
+    public static boolean okToDisplay(List&amp;lt;ScoreOrUnknown&amp;gt; dims) {
+        long unknowns = dims.stream().filter(x -&amp;gt; !(x instanceof Score)).count();
+        return unknowns == 0; // or choose a threshold
+    }
 }&lt;/code&gt;&lt;/pre&gt;
         &lt;h3&gt;Propagate uncertainty deliberately&lt;/h3&gt;&lt;p&gt;Unknowns should travel with the data: into logs, decisions, and UI. For example, if two dimensions are unknown, surface that count alongside any numeric aggregation. The goal is to prevent silent conversions that distort confidence.&lt;/p&gt;
         &lt;h3&gt;Make unknown-handling policies explicit and testable&lt;/h3&gt;&lt;p&gt;Write tests that assert what happens when all dimensions are unknown, when some are missing, and when a single unverifiable dimension appears. Pattern matching keeps these tests aligned with the domain states. Don’t assume a “best effort” numeric default; decide and encode.&lt;/p&gt;
@@ -649,17 +651,18 @@ return unknowns == 0; // or choose a threshold
         &lt;p&gt;Audit conversion points with a linelist List every place where ScoreOrUnknown becomes a single number or a boolean. Audit these conversions periodically. If you discover accidental flattening, refactor to preserve states or add proper policy functions.&lt;/p&gt;
         &lt;p&gt;Accept that aggregation may return “no number” Returning NaN or omitting a field is reasonable when inputs are fully unknown. Treat this as normal, not exceptional. UI can show “insufficient evidence” with counts; APIs can document this outcome clearly.&lt;/p&gt;
         &lt;p&gt;JSON serialization with a type field&lt;/p&gt;
-        &lt;h3&gt;// Using a simple custom serializer sketch&lt;/h3&gt;
-        &lt;pre&gt;&lt;code&gt;public record Score(double value) implements ScoreOrUnknown {}
+        &lt;pre&gt;&lt;code&gt;// Using a simple custom serializer sketch
+public record Score(double value) implements ScoreOrUnknown {}
 public record Missing(String reason) implements ScoreOrUnknown {}
 public record Unverifiable(String note) implements ScoreOrUnknown {}
+
 public Map&amp;lt;String, Object&amp;gt; toJson(ScoreOrUnknown s) {
-return switch (s) {
-case Score sc         -&amp;gt; Map.of("type", "Score", "value", sc.value());
-case Missing miss     -&amp;gt; Map.of("type", "Missing", "reason", miss.reason());
-case Unverifiable unv -&amp;gt; Map.of("type", "Unverifiable", "note", unv.note());&lt;/code&gt;&lt;/pre&gt;
-        &lt;p&gt;};&lt;/p&gt;
-        &lt;p&gt;}&lt;/p&gt;
+    return switch (s) {
+        case Score sc         -&amp;gt; Map.of("type", "Score", "value", sc.value());
+        case Missing miss     -&amp;gt; Map.of("type", "Missing", "reason", miss.reason());
+        case Unverifiable unv -&amp;gt; Map.of("type", "Unverifiable", "note", unv.note());
+    };
+}&lt;/code&gt;&lt;/pre&gt;
         &lt;h2&gt;Trade-offs and failure modes&lt;/h2&gt;
         &lt;h3&gt;Trade-offs&lt;/h3&gt;
         &lt;p&gt;Transparency vs brevity: Returning types and reasons increases payload size but improves clarity. Favor clarity when ambiguity matters.&lt;/p&gt;
@@ -1597,24 +1600,29 @@ compiled_model = core.compile_model(model, "CPU")&lt;/code&gt;&lt;/pre&gt;
         &lt;h2&gt;What I learned&lt;/h2&gt;
         &lt;h3&gt;Default to per-test fixtures&lt;/h3&gt;&lt;p&gt;Use per-test initialization to avoid shared mutable state. In JUnit 5, keep your test instance lifecycle at PER_METHOD and recreate fixtures for each test. If the fixture is expensive, consider a template with parameterization that still isolates state.&lt;/p&gt;
         &lt;h3&gt;Example setup&lt;/h3&gt;&lt;pre&gt;&lt;code&gt;import org.junit.jupiter.api.*;
+
 @TestInstance(TestInstance.Lifecycle.PER_METHOD)
 class EvidenceServiceTest {
-private InMemoryStore store;
-private EvidenceService service;
-@BeforeEach
-void init() {
-store = new InMemoryStore(); // new store per test
-service = new EvidenceService(store);
-store.seedProfile("alice", syntheticProfileAlice());
-}
-@Test
-void returnsMissingWhenTimeout() {
-// ...
-}
-@Test
-void returnsUnverifiableOnExceptions() {
-// ...
-}
+
+    private InMemoryStore store;
+    private EvidenceService service;
+
+    @BeforeEach
+    void init() {
+        store = new InMemoryStore(); // new store per test
+        service = new EvidenceService(store);
+        store.seedProfile("alice", syntheticProfileAlice());
+    }
+
+    @Test
+    void returnsMissingWhenTimeout() {
+        // ...
+    }
+
+    @Test
+    void returnsUnverifiableOnExceptions() {
+        // ...
+    }
 }&lt;/code&gt;&lt;/pre&gt;
         &lt;h3&gt;Avoid static mutable fields—especially in helpers&lt;/h3&gt;&lt;p&gt;Static caches and helpers make tests faster locally but brittle in parallel. If you truly need a cache, scope it per test, or guard it with thread-safe constructs and clear it explicitly. Better: don’t cache at all in tests unless you benchmarked the need.&lt;/p&gt;
         &lt;h3&gt;Make isolation visible—name-bound fixtures&lt;/h3&gt;&lt;p&gt;If a test seeds data, bind it to a unique key per test. Use random UUIDs or test names in keys to prevent accidental cross-test reuse. With Testcontainers, create per-test containers when state isolation is critical; share containers only for read-only tests.&lt;/p&gt;
@@ -2202,19 +2210,22 @@ spec:
         &lt;h2&gt;What I learned&lt;/h2&gt;
         &lt;h3&gt;Use records for immutable, transparent domain data&lt;/h3&gt;&lt;p&gt;Records let me define concise, immutable carriers without boilerplate. They encourage a bias toward immutability and make the intent clear.&lt;/p&gt;
         &lt;h3&gt;Example response&lt;/h3&gt;&lt;pre&gt;&lt;code&gt;public record AceuResponse(
-ScoreOrUnknown authenticity,
-ScoreOrUnknown credibility,
-ScoreOrUnknown empathy,
-ScoreOrUnknown uniqueness
+    ScoreOrUnknown authenticity,
+    ScoreOrUnknown credibility,
+    ScoreOrUnknown empathy,
+    ScoreOrUnknown uniqueness
 ) {}
+
 public sealed interface ScoreOrUnknown permits Score, Missing, Unverifiable {}
+
 public record Score(double value) implements ScoreOrUnknown {
-public Score {
-if (Double.isNaN(value) || value &amp;lt; 0.0 || value &amp;gt; 1.0) {
-throw new IllegalArgumentException("Score must be [0,1]");
+    public Score {
+        if (Double.isNaN(value) || value &amp;lt; 0.0 || value &amp;gt; 1.0) {
+            throw new IllegalArgumentException("Score must be [0,1]");
+        }
+    }
 }
-}
-}
+
 public record Missing(String reason) implements ScoreOrUnknown {}
 public record Unverifiable(String note) implements ScoreOrUnknown {}&lt;/code&gt;&lt;/pre&gt;
         &lt;p&gt;Records keep the data small and immutable. The sealed hierarchy enforces the set of states at compile time.&lt;/p&gt;
@@ -2222,12 +2233,12 @@ public record Unverifiable(String note) implements ScoreOrUnknown {}&lt;/code&gt
         &lt;h3&gt;Use pattern matching for exhaustive case handling&lt;/h3&gt;&lt;p&gt;Pattern matching in switch makes code read like the domain. It also turns omissions into compile errors when you use exhaustive switches.&lt;/p&gt;
         &lt;p&gt;Example handler:&lt;/p&gt;
         &lt;pre&gt;&lt;code&gt;public String render(ScoreOrUnknown s) {
-return switch (s) {
-case Score sc          -&amp;gt; "score=" + sc.value();
-case Missing miss      -&amp;gt; "missing=" + miss.reason();
-case Unverifiable unv  -&amp;gt; "unverifiable=" + unv.note();&lt;/code&gt;&lt;/pre&gt;
-        &lt;p&gt;};&lt;/p&gt;
-        &lt;h3&gt;}&lt;/h3&gt;
+    return switch (s) {
+        case Score sc         -&amp;gt; "score=" + sc.value();
+        case Missing miss     -&amp;gt; "missing=" + miss.reason();
+        case Unverifiable unv -&amp;gt; "unverifiable=" + unv.note();
+    };
+}&lt;/code&gt;&lt;/pre&gt;
         &lt;p&gt;By handling each case explicitly, I make it impossible to “forget” one or conflate states.&lt;/p&gt;
         &lt;h3&gt;Prefer intent-rich types over ad-hoc maps and strings&lt;/h3&gt;&lt;p&gt;When a state needs more context (e.g., why data is missing), capture it in the type. Missing(String reason) and Unverifiable(String note) beat opaque strings and comments. If callers need to act differently based on the reason, add a reason code enum to the record.&lt;/p&gt;
         &lt;h3&gt;Keep aggregates typed—don’t flatten too early&lt;/h3&gt;&lt;p&gt;A response with four dimensions should preserve each dimension’s state. Avoid flattening to a single “overall score.” The minute you collapse, you discard information the caller needs for good decisions. In the demo, each dimension returns a ScoreOrUnknown. Only the caller decides how to combine them, and the compiler forces handling of unknowns.&lt;/p&gt;
