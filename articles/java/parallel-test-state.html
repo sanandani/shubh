@@ -35,24 +35,29 @@
         <h2>What I learned</h2>
         <h3>Default to per-test fixtures</h3><p>Use per-test initialization to avoid shared mutable state. In JUnit 5, keep your test instance lifecycle at PER_METHOD and recreate fixtures for each test. If the fixture is expensive, consider a template with parameterization that still isolates state.</p>
         <h3>Example setup</h3><pre><code>import org.junit.jupiter.api.*;
+
 @TestInstance(TestInstance.Lifecycle.PER_METHOD)
 class EvidenceServiceTest {
-private InMemoryStore store;
-private EvidenceService service;
-@BeforeEach
-void init() {
-store = new InMemoryStore(); // new store per test
-service = new EvidenceService(store);
-store.seedProfile("alice", syntheticProfileAlice());
-}
-@Test
-void returnsMissingWhenTimeout() {
-// ...
-}
-@Test
-void returnsUnverifiableOnExceptions() {
-// ...
-}
+
+    private InMemoryStore store;
+    private EvidenceService service;
+
+    @BeforeEach
+    void init() {
+        store = new InMemoryStore(); // new store per test
+        service = new EvidenceService(store);
+        store.seedProfile("alice", syntheticProfileAlice());
+    }
+
+    @Test
+    void returnsMissingWhenTimeout() {
+        // ...
+    }
+
+    @Test
+    void returnsUnverifiableOnExceptions() {
+        // ...
+    }
 }</code></pre>
         <h3>Avoid static mutable fields—especially in helpers</h3><p>Static caches and helpers make tests faster locally but brittle in parallel. If you truly need a cache, scope it per test, or guard it with thread-safe constructs and clear it explicitly. Better: don’t cache at all in tests unless you benchmarked the need.</p>
         <h3>Make isolation visible—name-bound fixtures</h3><p>If a test seeds data, bind it to a unique key per test. Use random UUIDs or test names in keys to prevent accidental cross-test reuse. With Testcontainers, create per-test containers when state isolation is critical; share containers only for read-only tests.</p>

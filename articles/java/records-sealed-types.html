@@ -36,19 +36,22 @@
         <h2>What I learned</h2>
         <h3>Use records for immutable, transparent domain data</h3><p>Records let me define concise, immutable carriers without boilerplate. They encourage a bias toward immutability and make the intent clear.</p>
         <h3>Example response</h3><pre><code>public record AceuResponse(
-ScoreOrUnknown authenticity,
-ScoreOrUnknown credibility,
-ScoreOrUnknown empathy,
-ScoreOrUnknown uniqueness
+    ScoreOrUnknown authenticity,
+    ScoreOrUnknown credibility,
+    ScoreOrUnknown empathy,
+    ScoreOrUnknown uniqueness
 ) {}
+
 public sealed interface ScoreOrUnknown permits Score, Missing, Unverifiable {}
+
 public record Score(double value) implements ScoreOrUnknown {
-public Score {
-if (Double.isNaN(value) || value &lt; 0.0 || value &gt; 1.0) {
-throw new IllegalArgumentException("Score must be [0,1]");
+    public Score {
+        if (Double.isNaN(value) || value &lt; 0.0 || value &gt; 1.0) {
+            throw new IllegalArgumentException("Score must be [0,1]");
+        }
+    }
 }
-}
-}
+
 public record Missing(String reason) implements ScoreOrUnknown {}
 public record Unverifiable(String note) implements ScoreOrUnknown {}</code></pre>
         <p>Records keep the data small and immutable. The sealed hierarchy enforces the set of states at compile time.</p>
@@ -56,12 +59,12 @@ public record Unverifiable(String note) implements ScoreOrUnknown {}</code></pre
         <h3>Use pattern matching for exhaustive case handling</h3><p>Pattern matching in switch makes code read like the domain. It also turns omissions into compile errors when you use exhaustive switches.</p>
         <p>Example handler:</p>
         <pre><code>public String render(ScoreOrUnknown s) {
-return switch (s) {
-case Score sc          -&gt; "score=" + sc.value();
-case Missing miss      -&gt; "missing=" + miss.reason();
-case Unverifiable unv  -&gt; "unverifiable=" + unv.note();</code></pre>
-        <p>};</p>
-        <h3>}</h3>
+    return switch (s) {
+        case Score sc         -&gt; "score=" + sc.value();
+        case Missing miss     -&gt; "missing=" + miss.reason();
+        case Unverifiable unv -&gt; "unverifiable=" + unv.note();
+    };
+}</code></pre>
         <p>By handling each case explicitly, I make it impossible to “forget” one or conflate states.</p>
         <h3>Prefer intent-rich types over ad-hoc maps and strings</h3><p>When a state needs more context (e.g., why data is missing), capture it in the type. Missing(String reason) and Unverifiable(String note) beat opaque strings and comments. If callers need to act differently based on the reason, add a reason code enum to the record.</p>
         <h3>Keep aggregates typed—don’t flatten too early</h3><p>A response with four dimensions should preserve each dimension’s state. Avoid flattening to a single “overall score.” The minute you collapse, you discard information the caller needs for good decisions. In the demo, each dimension returns a ScoreOrUnknown. Only the caller decides how to combine them, and the compiler forces handling of unknowns.</p>

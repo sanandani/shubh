@@ -36,23 +36,25 @@
         <h2>What I learned</h2>
         <h3>Keep partial states in the domain layer, not just at the edges</h3><p>Don’t convert unknowns to defaults at the boundary. Let domain logic operate on sealed types. If you must produce a single number, force policy conversion in a dedicated function so that the decision is auditable.</p>
         <h3>Policy example</h3><pre><code>public final class AggregationPolicy {
-public static double conservativeAverage(List&lt;ScoreOrUnknown&gt; dims) {
-int count = 0;
-double sum = 0.0;
-for (ScoreOrUnknown d : dims) {
-switch (d) {
-case Score sc         -&gt; { sum += sc.value(); count++; }
-case Missing miss     -&gt; { /* exclude; track missing elsewhere */ }
-case Unverifiable unv -&gt; { /* exclude; track unverifiable */ }
-}
-}
-if (count == 0) return Double.NaN; // no numeric evidence
-return sum / count;
-}
-public static boolean okToDisplay(List&lt;ScoreOrUnknown&gt; dims) {
-long unknowns = dims.stream().filter(x -&gt; !(x instanceof Score)).count();
-return unknowns == 0; // or choose a threshold
-}
+
+    public static double conservativeAverage(List&lt;ScoreOrUnknown&gt; dims) {
+        int count = 0;
+        double sum = 0.0;
+        for (ScoreOrUnknown d : dims) {
+            switch (d) {
+                case Score sc         -&gt; { sum += sc.value(); count++; }
+                case Missing miss     -&gt; { /* exclude; track missing elsewhere */ }
+                case Unverifiable unv -&gt; { /* exclude; track unverifiable */ }
+            }
+        }
+        if (count == 0) return Double.NaN; // no numeric evidence
+        return sum / count;
+    }
+
+    public static boolean okToDisplay(List&lt;ScoreOrUnknown&gt; dims) {
+        long unknowns = dims.stream().filter(x -&gt; !(x instanceof Score)).count();
+        return unknowns == 0; // or choose a threshold
+    }
 }</code></pre>
         <h3>Propagate uncertainty deliberately</h3><p>Unknowns should travel with the data: into logs, decisions, and UI. For example, if two dimensions are unknown, surface that count alongside any numeric aggregation. The goal is to prevent silent conversions that distort confidence.</p>
         <h3>Make unknown-handling policies explicit and testable</h3><p>Write tests that assert what happens when all dimensions are unknown, when some are missing, and when a single unverifiable dimension appears. Pattern matching keeps these tests aligned with the domain states. Don’t assume a “best effort” numeric default; decide and encode.</p>
@@ -61,17 +63,18 @@ return unknowns == 0; // or choose a threshold
         <p>Audit conversion points with a linelist List every place where ScoreOrUnknown becomes a single number or a boolean. Audit these conversions periodically. If you discover accidental flattening, refactor to preserve states or add proper policy functions.</p>
         <p>Accept that aggregation may return “no number” Returning NaN or omitting a field is reasonable when inputs are fully unknown. Treat this as normal, not exceptional. UI can show “insufficient evidence” with counts; APIs can document this outcome clearly.</p>
         <p>JSON serialization with a type field</p>
-        <h3>// Using a simple custom serializer sketch</h3>
-        <pre><code>public record Score(double value) implements ScoreOrUnknown {}
+        <pre><code>// Using a simple custom serializer sketch
+public record Score(double value) implements ScoreOrUnknown {}
 public record Missing(String reason) implements ScoreOrUnknown {}
 public record Unverifiable(String note) implements ScoreOrUnknown {}
+
 public Map&lt;String, Object&gt; toJson(ScoreOrUnknown s) {
-return switch (s) {
-case Score sc         -&gt; Map.of("type", "Score", "value", sc.value());
-case Missing miss     -&gt; Map.of("type", "Missing", "reason", miss.reason());
-case Unverifiable unv -&gt; Map.of("type", "Unverifiable", "note", unv.note());</code></pre>
-        <p>};</p>
-        <p>}</p>
+    return switch (s) {
+        case Score sc         -&gt; Map.of("type", "Score", "value", sc.value());
+        case Missing miss     -&gt; Map.of("type", "Missing", "reason", miss.reason());
+        case Unverifiable unv -&gt; Map.of("type", "Unverifiable", "note", unv.note());
+    };
+}</code></pre>
         <h2>Trade-offs and failure modes</h2>
         <h3>Trade-offs</h3>
         <p>Transparency vs brevity: Returning types and reasons increases payload size but improves clarity. Favor clarity when ambiguity matters.</p>
