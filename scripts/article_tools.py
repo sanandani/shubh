@@ -1033,8 +1033,13 @@ def render_archive(articles: list[dict]) -> None:
         if list_end < 0:
             raise ValueError(f"unclosed article list for section {section}")
         cards = []
-        # Preserve hand-curated historical order; new articles sort newest first after existing entries.
-        items = sorted(items, key=lambda a: (a.get("archive_order", 999), -parse_iso(a["published"], a["slug"]).timestamp()))
+        # Preserve hand-curated positions. New articles without an explicit archive_order
+        # append to the bottom of their category, in publication order.
+        items = sorted(items, key=lambda a: (
+            a.get("archive_order", 999),
+            parse_iso(a["published"], a["slug"]).timestamp()
+            if "archive_order" not in a else 0,
+        ))
         for number, article in enumerate(items, 1):
             date_value = parse_iso(article["published"], article["slug"])
             card = (f'<a class="docker-article-card" href="{html.escape(article["page"], quote=True)}">'
