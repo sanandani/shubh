@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="How to use virtual threads for blocking I/O while keeping downstream concurrency bounded with semaphores, timeouts, and observable rejection." />
+    <title>Virtual Threads Need Backpressure: Bound the Work Behind the Thread | imshubh.com</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=Playfair+Display:ital,wght@0,500;0,600;1,500;1,600&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="../../styles.css" />
+    <link rel="icon" href="../../assets/icon.svg" type="image/svg+xml" />
+    <link rel="canonical" href="https://www.imshubh.com/articles/java/virtual-threads-need-backpressure-bound-the-work.html" />
+    <meta property="article:published_time" content="2026-11-20T12:00:00-08:00" />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="Virtual Threads Need Backpressure: Bound the Work Behind the Thread" />
+    <meta name="twitter:description" content="How to use virtual threads for blocking I/O while keeping downstream concurrency bounded with semaphores, timeouts, and observable rejection." />
+    <meta property="og:type" content="article" />
+    <meta property="og:title" content="Virtual Threads Need Backpressure: Bound the Work Behind the Thread" />
+    <meta property="og:description" content="How to use virtual threads for blocking I/O while keeping downstream concurrency bounded with semaphores, timeouts, and observable rejection." />
+    <meta property="og:url" content="https://www.imshubh.com/articles/java/virtual-threads-need-backpressure-bound-the-work.html" />
+    <meta property="og:image" content="https://www.imshubh.com/assets/shubham-anandani.jpg" />
+    <meta property="article:author" content="Shubham Anandani" />
+    <meta property="article:tag" content="java" />
+    <link rel="alternate" type="application/rss+xml" title="RSS" href="https://www.imshubh.com/rss.xml" />
+    <link rel="alternate" type="application/atom+xml" title="Atom" href="https://www.imshubh.com/atom.xml" />
+    <script type="application/ld+json">{"@context":"https://schema.org","@type":"Article","headline":"Virtual Threads Need Backpressure: Bound the Work Behind the Thread","datePublished":"2026-11-20T12:00:00-08:00","author":{"@type":"Person","name":"Shubham Anandani","url":"https://www.imshubh.com/"},"image":"https://www.imshubh.com/assets/shubham-anandani.jpg","description":"How to use virtual threads for blocking I/O while keeping downstream concurrency bounded with semaphores, timeouts, and observable rejection.","mainEntityOfPage":{"@type":"WebPage","@id":"https://www.imshubh.com/articles/java/virtual-threads-need-backpressure-bound-the-work.html"}}</script>
+  </head>
+  <body class="blog-page article-page">
+    <header class="site-header"><div class="brand-block"><a class="brand" href="../../#top" aria-label="Home">imshubh<span>.</span></a><p class="brand-tagline">Product leader · IEEE Senior Member · CMU MSE board member</p></div><nav aria-label="Primary navigation"><a href="../../#about">About</a><a href="../../#practice">What I do</a><a href="../../#recognition">Recognition</a><a href="../../#research">Research</a><a href="../../#outcomes">Impact</a><a href="../../#community">Community</a><a href="../../blog.html" class="active">Writing</a><a href="../../#connect">Connect</a></nav><a class="menu-link" href="../../#connect">Connect<span>↗</span></a></header>
+    <main><article class="article-document"><a class="article-back" href="../../blog.html#java">← Java articles</a>
+      <header class="article-document-header"><p class="kicker">Java / field notes</p><h1>Virtual Threads Need Backpressure: Bound the Work Behind the Thread</h1><p class="article-deck">How to use virtual threads for blocking I/O while keeping downstream concurrency bounded with semaphores, timeouts, and observable rejection.</p><div class="article-document-meta"><span>Shubham Anandani</span><span>·</span><time datetime="2026-11-20T12:00:00-08:00">Published November 20, 2026</time><span>·</span><span>5 min read</span></div></header>
+      <div class="article-prose"><h2>Problem</h2>
+<p>Virtual threads make it inexpensive to represent many tasks that spend time waiting for I/O. They do not make a database, remote API, or connection pool handle unlimited concurrent work. If every incoming request starts a downstream call, the constrained dependency becomes the queue, and latency spreads across the service.</p>
+<figure>
+<img src="../../assets/newsletter/java-virtual-threads-backpressure.svg" alt="Many virtual threads wait for a semaphore that allows only a bounded number of calls to reach a downstream service." />
+<figcaption>Keep request handling lightweight while limiting pressure on the scarce resource.</figcaption>
+</figure>
+<h2>Options and trade-offs</h2>
+<ul>
+<li>
+<strong>One virtual thread per task:</strong> a good fit for blocking I/O and straightforward request code. It is not a CPU speedup.</li>
+<li>
+<strong>Semaphore around a scarce dependency:</strong> limits active calls while letting unrelated work proceed. Choose the permit count from the dependency's capacity.</li>
+<li>
+<strong>Timeout while acquiring and while calling:</strong> bounds how long work can occupy request resources and gives callers a meaningful failure path.</li>
+<li>
+<strong>Queue everything:</strong> can smooth bursts, but an unbounded queue converts overload into memory growth and very long latency.</li>
+<li>
+<strong>Recommendation:</strong> use virtual threads for blocking request work, then place explicit limits at each scarce boundary: connection pool, API quota, file descriptor, or CPU-heavy stage.</li>
+</ul>
+<h2>Minimal working example</h2>
+<p>This JDK 21+ sketch caps calls to a downstream service. Adapt the error handling and metrics to your application.</p>
+<pre>
+<code>import java.time.Duration;import java.util.concurrent.*;public class BoundedCalls implements AutoCloseable {    private final ExecutorService requests = Executors.newVirtualThreadPerTaskExecutor();    private final Semaphore permits = new Semaphore(32);    public Future&lt;String&gt; submit(Callable&lt;String&gt; call) {        return requests.submit(() -&gt; {            if (!permits.tryAcquire(200, TimeUnit.MILLISECONDS)) {                throw new RejectedExecutionException("downstream busy");            }            try {                return call.call();            } finally {                permits.release();            }        });    }    @Override public void close() {        requests.close();    }}</code>
+</pre>
+<p>In a server, connect the permit limit to the real downstream capacity and add request deadlines. Track active permits, wait time, timeout count, rejection count, and downstream latency. A permit without a timeout can still hold capacity indefinitely if the call never returns.</p>
+<h2>Checklist</h2>
+<ul>
+<li>Use virtual threads for blocking I/O workloads after measuring your service.</li>
+<li>Bound each downstream resource independently.</li>
+<li>Set acquisition and operation timeouts that fit the overall request deadline.</li>
+<li>Return a deliberate overload response and record rejections.</li>
+<li>Measure throughput, tail latency, and resource saturation during a burst.</li>
+<li>Avoid: assuming a large thread count means the dependency is ready for the same concurrency.</li>
+</ul>
+<h2>Where this doesn't apply</h2>
+<p>CPU-bound work still needs an explicit CPU capacity plan. A semaphore sketch also does not replace connection-pool limits, rate limits, or structured cancellation in the application's framework.</p>
+<h2>Sources</h2>
+<ul>
+<li>
+<a href="https://docs.oracle.com/en/java/javase/25/core/virtual-threads.html">Oracle Java 25 guide: Virtual threads</a>
+</li>
+<li>
+<a href="https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/Semaphore.html">Oracle Java API: Semaphore</a>
+</li>
+</ul></div>
+      <footer class="article-copyright">© 2026 Shubham Anandani. All rights reserved.</footer>
+    </article></main>
+    <footer><a class="brand" href="../../index.html#top">imshubh<span>.</span></a><span>© <span id="year"></span> Shubham Anandani</span><span><a href="../../blog.html">Writing</a> · <a href="https://www.linkedin.com/in/shubhamanandani" target="_blank" rel="noreferrer">LinkedIn ↗</a></span></footer><script src="../../script.js"></script>
+  </body>
+</html>

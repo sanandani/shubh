@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="A repeatable OpenVINO benchmark plan for choosing latency or throughput hints using the same model, inputs, concurrency, and hardware evidence." />
+    <title>Benchmark the Decision, Not Just the Model: OpenVINO Latency vs Throughput | imshubh.com</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=Playfair+Display:ital,wght@0,500;0,600;1,500;1,600&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="../../styles.css" />
+    <link rel="icon" href="../../assets/icon.svg" type="image/svg+xml" />
+    <link rel="canonical" href="https://www.imshubh.com/articles/intel/benchmark-openvino-latency-vs-throughput.html" />
+    <meta property="article:published_time" content="2026-11-18T12:00:00-08:00" />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="Benchmark the Decision, Not Just the Model: OpenVINO Latency vs Throughput" />
+    <meta name="twitter:description" content="A repeatable OpenVINO benchmark plan for choosing latency or throughput hints using the same model, inputs, concurrency, and hardware evidence." />
+    <meta property="og:type" content="article" />
+    <meta property="og:title" content="Benchmark the Decision, Not Just the Model: OpenVINO Latency vs Throughput" />
+    <meta property="og:description" content="A repeatable OpenVINO benchmark plan for choosing latency or throughput hints using the same model, inputs, concurrency, and hardware evidence." />
+    <meta property="og:url" content="https://www.imshubh.com/articles/intel/benchmark-openvino-latency-vs-throughput.html" />
+    <meta property="og:image" content="https://www.imshubh.com/assets/shubham-anandani.jpg" />
+    <meta property="article:author" content="Shubham Anandani" />
+    <meta property="article:tag" content="intel" />
+    <link rel="alternate" type="application/rss+xml" title="RSS" href="https://www.imshubh.com/rss.xml" />
+    <link rel="alternate" type="application/atom+xml" title="Atom" href="https://www.imshubh.com/atom.xml" />
+    <script type="application/ld+json">{"@context":"https://schema.org","@type":"Article","headline":"Benchmark the Decision, Not Just the Model: OpenVINO Latency vs Throughput","datePublished":"2026-11-18T12:00:00-08:00","author":{"@type":"Person","name":"Shubham Anandani","url":"https://www.imshubh.com/"},"image":"https://www.imshubh.com/assets/shubham-anandani.jpg","description":"A repeatable OpenVINO benchmark plan for choosing latency or throughput hints using the same model, inputs, concurrency, and hardware evidence.","mainEntityOfPage":{"@type":"WebPage","@id":"https://www.imshubh.com/articles/intel/benchmark-openvino-latency-vs-throughput.html"}}</script>
+  </head>
+  <body class="blog-page article-page">
+    <header class="site-header"><div class="brand-block"><a class="brand" href="../../#top" aria-label="Home">imshubh<span>.</span></a><p class="brand-tagline">Product leader · IEEE Senior Member · CMU MSE board member</p></div><nav aria-label="Primary navigation"><a href="../../#about">About</a><a href="../../#practice">What I do</a><a href="../../#recognition">Recognition</a><a href="../../#research">Research</a><a href="../../#outcomes">Impact</a><a href="../../#community">Community</a><a href="../../blog.html" class="active">Writing</a><a href="../../#connect">Connect</a></nav><a class="menu-link" href="../../#connect">Connect<span>↗</span></a></header>
+    <main><article class="article-document"><a class="article-back" href="../../blog.html#intel">← Intel articles</a>
+      <header class="article-document-header"><p class="kicker">Intel / field notes</p><h1>Benchmark the Decision, Not Just the Model: OpenVINO Latency vs Throughput</h1><p class="article-deck">A repeatable OpenVINO benchmark plan for choosing latency or throughput hints using the same model, inputs, concurrency, and hardware evidence.</p><div class="article-document-meta"><span>Shubham Anandani</span><span>·</span><time datetime="2026-11-18T12:00:00-08:00">Published November 18, 2026</time><span>·</span><span>5 min read</span></div></header>
+      <div class="article-prose"><h2>Problem</h2>
+<p>“The model is faster” can mean several different things: a single request finished sooner, the service completed more requests per second, or a burst had fewer slow outliers. Those are not interchangeable outcomes. OpenVINO performance hints let the application state whether it is optimizing for latency or throughput, then the device selects lower-level settings. The hint is a starting point; the workload measurement is the decision.</p>
+<figure>
+<img src="../../assets/newsletter/intel-openvino-benchmark.svg" alt="A benchmark matrix compares latency and throughput hints across the same model, input set, concurrency, and hardware." />
+<figcaption>Change one performance objective at a time and keep the workload fixed.</figcaption>
+</figure>
+<h2>Options and trade-offs</h2>
+<ul>
+<li>
+<strong>Latency hint:</strong> useful when response time for an individual request is the primary service objective. Measure p50 and p95, not just the fastest run.</li>
+<li>
+<strong>Throughput hint:</strong> useful when requests can run concurrently and total completed work matters. It may use more memory or take longer to load.</li>
+<li>
+<strong>Device selection:</strong> compare the same device and driver first. If AUTO is part of production, benchmark AUTO separately and record which device actually ran.</li>
+<li>
+<strong>Input shape:</strong> use representative shapes and values. A fixed tiny input can hide compilation, memory, and queueing costs.</li>
+<li>
+<strong>Warm-up and repeats:</strong> separate model loading and first inference from steady state, then report a distribution across repeated runs.</li>
+<li>
+<strong>Recommendation:</strong> set a target such as p95 latency under a limit at expected concurrency, or throughput above a target while respecting memory. Pick the hint that meets the service target with margin.</li>
+</ul>
+<h2>Minimal working example</h2>
+<p>Prereqs: a supported OpenVINO installation, a model file, and <code>benchmark_app</code>.</p>
+<p>Run both objectives against the same model and device:</p>
+<pre>
+<code>benchmark_app -m model.xml -d CPU -hint latency -niter 200benchmark_app -m model.xml -d CPU -hint throughput -niter 200</code>
+</pre>
+<p>Repeat with the input shape and concurrency your application actually receives. Keep a small run sheet:</p>
+<pre>
+<code>model, model_sha256, device, driver, openvino_version, hint,input_shape, requests, warmup_runs, measured_runs,load_seconds, p50_ms, p95_ms, items_per_second, peak_memory_mb</code>
+</pre>
+<p>Run each case at least several times on an otherwise quiet host. Record the exact command and benchmark output beside the run sheet. If your service queues requests, run an end-to-end load test too; the benchmark utility cannot account for your API, preprocessing, or network.</p>
+<h2>Checklist</h2>
+<ul>
+<li>Define whether the goal is individual response time or completed work per second.</li>
+<li>Use identical model, inputs, device, and runtime versions for both hints.</li>
+<li>Measure loading, warm-up, steady-state latency percentiles, throughput, and memory.</li>
+<li>Repeat runs and retain raw output with the result summary.</li>
+<li>Recheck after model, driver, runtime, or hardware changes.</li>
+<li>Avoid: comparing a warm run for one hint with a cold run for another.</li>
+</ul>
+<h2>Where this doesn't apply</h2>
+<p>A single benchmark run is not a capacity plan. Production traffic, preprocessing, and queueing can change the outcome, so validate the selected configuration in the full service.</p>
+<h2>Sources</h2>
+<ul>
+<li>
+<a href="https://docs.openvino.ai/2026/openvino-workflow/running-inference/optimize-inference/high-level-performance-hints.html">OpenVINO high-level performance hints</a>
+</li>
+<li>
+<a href="https://docs.openvino.ai/2026/get-started/learn-openvino/openvino-samples/benchmark-tool.html">OpenVINO benchmark tool</a>
+</li>
+</ul></div>
+      <footer class="article-copyright">© 2026 Shubham Anandani. All rights reserved.</footer>
+    </article></main>
+    <footer><a class="brand" href="../../index.html#top">imshubh<span>.</span></a><span>© <span id="year"></span> Shubham Anandani</span><span><a href="../../blog.html">Writing</a> · <a href="https://www.linkedin.com/in/shubhamanandani" target="_blank" rel="noreferrer">LinkedIn ↗</a></span></footer><script src="../../script.js"></script>
+  </body>
+</html>
