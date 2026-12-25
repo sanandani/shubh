@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="Use three synthetic pixels to catch a channel swap, a layout mistake and a scaling error before benchmarking an OpenVINO model." />
+    <title>The Red Pixel Test for OpenVINO Preprocessing | imshubh.com</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=Playfair+Display:ital,wght@0,500;0,600;1,500;1,600&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="../../styles.css" />
+    <link rel="icon" href="../../assets/icon.svg" type="image/svg+xml" />
+    <link rel="canonical" href="https://www.imshubh.com/articles/intel/openvino-red-pixel-test.html" />
+    <meta property="article:published_time" content="2026-12-17T12:00:00-08:00" />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="The Red Pixel Test for OpenVINO Preprocessing" />
+    <meta name="twitter:description" content="Use three synthetic pixels to catch a channel swap, a layout mistake and a scaling error before benchmarking an OpenVINO model." />
+    <meta property="og:type" content="article" />
+    <meta property="og:title" content="The Red Pixel Test for OpenVINO Preprocessing" />
+    <meta property="og:description" content="Use three synthetic pixels to catch a channel swap, a layout mistake and a scaling error before benchmarking an OpenVINO model." />
+    <meta property="og:url" content="https://www.imshubh.com/articles/intel/openvino-red-pixel-test.html" />
+    <meta property="og:image" content="https://www.imshubh.com/assets/newsletter/openvino-red-pixel-test.jpg" />
+    <meta property="article:author" content="Shubham Anandani" />
+    <meta property="article:tag" content="intel" />
+    <meta property="article:tag" content="openvino" />
+    <link rel="alternate" type="application/rss+xml" title="RSS" href="https://www.imshubh.com/rss.xml" />
+    <link rel="alternate" type="application/atom+xml" title="Atom" href="https://www.imshubh.com/atom.xml" />
+    <script type="application/ld+json">{"@context":"https://schema.org","@type":"Article","headline":"The Red Pixel Test for OpenVINO Preprocessing","datePublished":"2026-12-17T12:00:00-08:00","author":{"@type":"Person","name":"Shubham Anandani","url":"https://www.imshubh.com/"},"image":"https://www.imshubh.com/assets/newsletter/openvino-red-pixel-test.jpg","description":"Use three synthetic pixels to catch a channel swap, a layout mistake and a scaling error before benchmarking an OpenVINO model.","mainEntityOfPage":{"@type":"WebPage","@id":"https://www.imshubh.com/articles/intel/openvino-red-pixel-test.html"}}</script>
+  </head>
+  <body class="blog-page article-page">
+    <header class="site-header"><div class="brand-block"><a class="brand" href="../../#top" aria-label="Home">imshubh<span>.</span></a><p class="brand-tagline">Product leader · IEEE Senior Member · CMU MSE board member</p></div><nav aria-label="Primary navigation"><a href="../../#about">About</a><a href="../../#practice">What I do</a><a href="../../#recognition">Recognition</a><a href="../../#research">Research</a><a href="../../#outcomes">Impact</a><a href="../../#community">Community</a><a href="../../blog.html" class="active">Writing</a><a href="../../#connect">Connect</a></nav><a class="menu-link" href="../../#connect">Connect<span>↗</span></a></header>
+    <main><article class="article-document"><a class="article-back" href="../../blog.html#intel">← Intel articles</a>
+      <header class="article-document-header"><p class="kicker">Intel / Input preprocessing</p><h1>The Red Pixel Test for OpenVINO Preprocessing</h1><p class="article-deck">Use three synthetic pixels to catch a channel swap, a layout mistake and a scaling error before benchmarking an OpenVINO model.</p><div class="article-document-meta"><span>Shubham Anandani</span><span>·</span><time datetime="2026-12-17T12:00:00-08:00">Published December 17, 2026</time><span>·</span><span>3 min read</span></div></header>
+      <div class="article-prose"><p>A classifier agrees with the training notebook on a grayscale image. On a red delivery van, the top prediction changes. Before comparing model weights or blaming quantization, I’d replace the photograph with three pixels.</p>
+<figure style="margin:2em 0"><img src="https://www.imshubh.com/assets/newsletter/openvino-red-pixel-test.jpg" alt="A BGR red pixel of 0, 0, 255 becomes RGB 255, 0, 0 and then normalized RGB 1, 0, 0." style="width:100%;height:auto" /><figcaption>This example assumes an RGB model trained on values from zero to one.</figcaption></figure>
+<p>Gray is a poor test for channel order. Reverse red and blue in a pixel whose three values are 128 and the input is identical. A bright red pixel gives you an answer you can calculate on paper.</p>
+<h2>Write down both ends of the contract</h2>
+<p>Assume the camera gives us unsigned bytes in BGR order, laid out as batch, height, width, channels. The model expects float32 RGB, channels first, with each value divided by 255. These are assumptions for this example. Confirm them against the training transform and inspect the exported graph for normalization already folded into the model.</p>
+<p>A layout conversion moves axes. A color conversion changes what each channel means. You can get the right tensor shape and still put red in the blue plane.</p>
+<h2>Let the model show you its input</h2>
+<p>Use a pass-through graph to expose the result of preprocessing. This Python example needs NumPy and OpenVINO with the CPU plugin. Two rows and three columns give the rows different content and make a transposition visible.</p>
+<pre><code>import numpy as np
+import openvino as ov
+from openvino import opset13 as ops
+from openvino.preprocess import PrePostProcessor, ColorFormat</code></pre>
+<p>x = ops.parameter([1, 3, 2, 3], np.float32)
+model = ov.Model([ops.result(x)], [x])
+pp = PrePostProcessor(model)
+inp = pp.input()
+inp.tensor().set_element_type(ov.Type.u8).set_layout(
+    ov.Layout("NHWC")).set_color_format(ColorFormat.BGR)
+inp.model().set_layout(ov.Layout("NCHW"))
+inp.preprocess().convert_color(ColorFormat.RGB).convert_element_type(
+    ov.Type.f32).scale(255.0)</p>
+<p>run = ov.Core().compile_model(pp.build(), "CPU")
+frame = np.zeros((1, 2, 3, 3), dtype=np.uint8)
+frame[0, 0] = [[0, 0, 255], [0, 255, 0], [255, 0, 0]]
+out = run([frame])[0]
+np.testing.assert_allclose(out[0, :, 0, :], np.eye(3), atol=1e-6)
+np.testing.assert_allclose(out[0, :, 1, :], 0, atol=1e-6)</p>
+<h2>Read the pattern before changing the code</h2>
+<p>The first row is red, green, blue. Read each output channel across that row and the three bright values form the diagonal of an identity matrix. If the diagonal runs the other way, inspect the channel conversion. Peaks around 0.00392 suggest a second division by 255. A bright value in the black row points toward indexing or layout.</p>
+<h2>What three pixels miss</h2>
+<p>A pure red pixel stays red through many resize operations. Add a non-square image with a bright marker in one corner to compare cropping and letterboxing next. Then pass one real frame through both the training pipeline and the deployed pipeline. Compare the same intermediate tensor before looking at the final label.</p>
+<p>I’d keep the synthetic fixture alongside the model. It gives the next engineer a small, deterministic way to tell whether a camera adapter changed what the model sees.</p>
+<h2>Sources</h2><ul><li><a href="https://docs.openvino.ai/2026/openvino-workflow/running-inference/optimize-inference/optimize-preprocessing/preprocessing-api-details.html" target="_blank" rel="noreferrer">OpenVINO preprocessing API details</a></li><li><a href="https://docs.openvino.ai/2026/openvino-workflow/running-inference/optimize-inference/optimize-preprocessing.html" target="_blank" rel="noreferrer">OpenVINO preprocessing overview</a></li></ul></div>
+      <footer class="article-copyright">© 2026 Shubham Anandani. All rights reserved.</footer>
+    </article></main>
+    <footer><a class="brand" href="../../index.html#top">imshubh<span>.</span></a><span>© <span id="year"></span> Shubham Anandani</span><span><a href="../../blog.html">Writing</a> · <a href="https://www.linkedin.com/in/shubhamanandani" target="_blank" rel="noreferrer">LinkedIn ↗</a></span></footer><script src="../../script.js"></script>
+  </body>
+</html>

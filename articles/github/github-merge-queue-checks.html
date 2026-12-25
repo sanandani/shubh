@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="When a required check goes missing in a GitHub merge queue, trace the event, commit and check name before rerunning the pull request." />
+    <title>Green on the Pull Request, Missing in the Merge Queue | imshubh.com</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=Playfair+Display:ital,wght@0,500;0,600;1,500;1,600&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="../../styles.css" />
+    <link rel="icon" href="../../assets/icon.svg" type="image/svg+xml" />
+    <link rel="canonical" href="https://www.imshubh.com/articles/github/github-merge-queue-checks.html" />
+    <meta property="article:published_time" content="2026-12-22T12:00:00-08:00" />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="Green on the Pull Request, Missing in the Merge Queue" />
+    <meta name="twitter:description" content="When a required check goes missing in a GitHub merge queue, trace the event, commit and check name before rerunning the pull request." />
+    <meta property="og:type" content="article" />
+    <meta property="og:title" content="Green on the Pull Request, Missing in the Merge Queue" />
+    <meta property="og:description" content="When a required check goes missing in a GitHub merge queue, trace the event, commit and check name before rerunning the pull request." />
+    <meta property="og:url" content="https://www.imshubh.com/articles/github/github-merge-queue-checks.html" />
+    <meta property="og:image" content="https://www.imshubh.com/assets/newsletter/github-merge-queue-checks.jpg" />
+    <meta property="article:author" content="Shubham Anandani" />
+    <meta property="article:tag" content="github" />
+    <meta property="article:tag" content="githubactions" />
+    <link rel="alternate" type="application/rss+xml" title="RSS" href="https://www.imshubh.com/rss.xml" />
+    <link rel="alternate" type="application/atom+xml" title="Atom" href="https://www.imshubh.com/atom.xml" />
+    <script type="application/ld+json">{"@context":"https://schema.org","@type":"Article","headline":"Green on the Pull Request, Missing in the Merge Queue","datePublished":"2026-12-22T12:00:00-08:00","author":{"@type":"Person","name":"Shubham Anandani","url":"https://www.imshubh.com/"},"image":"https://www.imshubh.com/assets/newsletter/github-merge-queue-checks.jpg","description":"When a required check goes missing in a GitHub merge queue, trace the event, commit and check name before rerunning the pull request.","mainEntityOfPage":{"@type":"WebPage","@id":"https://www.imshubh.com/articles/github/github-merge-queue-checks.html"}}</script>
+  </head>
+  <body class="blog-page article-page">
+    <header class="site-header"><div class="brand-block"><a class="brand" href="../../#top" aria-label="Home">imshubh<span>.</span></a><p class="brand-tagline">Product leader · IEEE Senior Member · CMU MSE board member</p></div><nav aria-label="Primary navigation"><a href="../../#about">About</a><a href="../../#practice">What I do</a><a href="../../#recognition">Recognition</a><a href="../../#research">Research</a><a href="../../#outcomes">Impact</a><a href="../../#community">Community</a><a href="../../blog.html" class="active">Writing</a><a href="../../#connect">Connect</a></nav><a class="menu-link" href="../../#connect">Connect<span>↗</span></a></header>
+    <main><article class="article-document"><a class="article-back" href="../../blog.html#github">← GitHub articles</a>
+      <header class="article-document-header"><p class="kicker">GitHub / Merge queues</p><h1>Green on the Pull Request, Missing in the Merge Queue</h1><p class="article-deck">When a required check goes missing in a GitHub merge queue, trace the event, commit and check name before rerunning the pull request.</p><div class="article-document-meta"><span>Shubham Anandani</span><span>·</span><time datetime="2026-12-22T12:00:00-08:00">Published December 22, 2026</time><span>·</span><span>3 min read</span></div></header>
+      <div class="article-prose"><p>One pull request renames a method and updates every caller. Another adds a new caller using the old name. Both compile against main. Git can merge the changes cleanly because they touch different files. The compiler sees the conflict only after the two changes meet.</p>
+<figure style="margin:2em 0"><img src="https://www.imshubh.com/assets/newsletter/github-merge-queue-checks.jpg" alt="Two pull requests pass independently. The merge queue tests a third candidate combining both changes with main." style="width:100%;height:auto" /><figcaption>The letters stand for illustrative revisions. A passing result belongs to the revision the job actually tested.</figcaption></figure>
+<p>That’s the interesting case for a merge queue. A less interesting one is watching a perfectly good change time out because the build never started. The two problems look similar from a busy pull request page.</p>
+<h2>Start with the commit under review</h2>
+<p>A merge queue constructs a candidate from the base branch and queued changes. When GitHub asks for checks on a merge group, the candidate has its own SHA. Re-running a successful pull request workflow sends another result for the earlier revision. The queue still needs a result for the candidate.</p>
+<p>Look at the event and head SHA together. For a repository using GitHub Actions, this command shows which revisions actually received a run.</p>
+<pre><code>gh run list --event merge_group --limit 10   --json headSha,workflowName,status,conclusion,url</code></pre>
+<p>If there is no matching run, inspect the trigger in the workflow on the default branch. A workflow that listens only for pull_request events will never see the separate merge_group event.</p>
+<h2>Use the same check name and a different checkout</h2>
+<p>Here’s a small example for a repository with an executable Gradle wrapper and a compatible JDK on the runner. Let checkout use the revision supplied by each event. A hard-coded pull request head SHA can put the wrong code under test.</p>
+<pre><code>name: Java CI
+on:
+  pull_request:
+  merge_group:
+    types: [checks_requested]</code></pre>
+<p>permissions:
+  contents: read</p>
+<p>jobs:
+  compile:
+    name: catalog-compile
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Show candidate
+        run: |
+          echo "$GITHUB_EVENT_NAME $GITHUB_SHA"
+          git rev-parse HEAD
+      - run: ./gradlew clean test</p>
+<p>Keep the required job name unique across workflows. Compare the two SHAs in the log. If a wrapper script switches branches later, print HEAD again immediately before compilation. A correct trigger can still run a build against stale code.</p>
+<h2>When a green workflow proves too little</h2>
+<p>Consider a job guarded by a condition that reads a label from the pull request payload. The merge group does not have the same single pull request context. A skipped job can report success even though the compiler never ran. Conversely, skipping an entire required workflow with a path filter can leave its check pending.</p>
+<p>I’d keep the required compilation path unconditional for merge groups. In a large monorepo, compute affected modules from the combined candidate and its base. If that comparison fails, run the full build.</p>
+<h2>Rehearse the failure with two small changes</h2>
+<p>Use a scratch repository with the queue enabled. Queue the rename first and the new caller second. Depending on grouping, the first change may land before the second is evaluated. Either way, the candidate containing both should fail compilation. Fix the caller and look for a fresh candidate SHA with a successful build. That tells you the queue can catch an integration failure that neither individual review could see.</p>
+<h2>Sources</h2><ul><li><a href="https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows" target="_blank" rel="noreferrer">GitHub Actions merge group events</a></li><li><a href="https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax" target="_blank" rel="noreferrer">Workflow syntax and filters</a></li><li><a href="https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue" target="_blank" rel="noreferrer">Managing a GitHub merge queue</a></li></ul></div>
+      <footer class="article-copyright">© 2026 Shubham Anandani. All rights reserved.</footer>
+    </article></main>
+    <footer><a class="brand" href="../../index.html#top">imshubh<span>.</span></a><span>© <span id="year"></span> Shubham Anandani</span><span><a href="../../blog.html">Writing</a> · <a href="https://www.linkedin.com/in/shubhamanandani" target="_blank" rel="noreferrer">LinkedIn ↗</a></span></footer><script src="../../script.js"></script>
+  </body>
+</html>

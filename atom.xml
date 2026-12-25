@@ -1,5 +1,184 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<atom:feed xmlns:atom="http://www.w3.org/2005/Atom"><atom:title>Shubham Anandani — Writing</atom:title><atom:id>https://www.imshubh.com/blog.html</atom:id><atom:updated>2026-11-22T12:00:00-08:00</atom:updated><atom:link href="https://www.imshubh.com/atom.xml" rel="self" type="application/atom+xml" /><atom:link href="https://www.imshubh.com/blog.html" rel="alternate" /><atom:entry><atom:title>OCI Terraform Drift: Turn a Detection Run Into a Safe Change Review</atom:title><atom:id>https://www.imshubh.com/articles/oracle-ace/oci-terraform-drift-safe-change-review.html</atom:id><atom:link href="https://www.imshubh.com/articles/oracle-ace/oci-terraform-drift-safe-change-review.html" rel="alternate" /><atom:published>2026-11-22T12:00:00-08:00</atom:published><atom:updated>2026-11-22T12:00:00-08:00</atom:updated><atom:author><atom:name>Shubham Anandani</atom:name></atom:author><atom:summary>A drift report can be correct even when the next Terraform plan shows no change. Compare the last apply, the live resource and the proposed configuration.</atom:summary><atom:category term="oracle" /><atom:category term="oci" /><atom:content type="html">&lt;p&gt;A Resource Manager stack reports drift on a subnet. The engineer who owns the stack opens a Terraform plan and sees no change to the tag in question. Both results can be correct. The first thing I’d ask for is the revision used for each comparison.&lt;/p&gt;
+<atom:feed xmlns:atom="http://www.w3.org/2005/Atom"><atom:title>Shubham Anandani — Writing</atom:title><atom:id>https://www.imshubh.com/blog.html</atom:id><atom:updated>2026-12-24T12:00:00-08:00</atom:updated><atom:link href="https://www.imshubh.com/atom.xml" rel="self" type="application/atom+xml" /><atom:link href="https://www.imshubh.com/blog.html" rel="alternate" /><atom:entry><atom:title>One Oracle Export, One Point in Time</atom:title><atom:id>https://www.imshubh.com/articles/oracle-ace/oracle-flashback-paged-export.html</atom:id><atom:link href="https://www.imshubh.com/articles/oracle-ace/oracle-flashback-paged-export.html" rel="alternate" /><atom:published>2026-12-24T12:00:00-08:00</atom:published><atom:updated>2026-12-24T12:00:00-08:00</atom:updated><atom:author><atom:name>Shubham Anandani</atom:name></atom:author><atom:summary>A resumable export needs a stable database snapshot and a stable cursor. Use one Oracle SCN to keep every page on the same version of the data.</atom:summary><atom:category term="oracle" /><atom:category term="sql" /><atom:category term="database" /><atom:content type="html">&lt;p&gt;An export job reads orders 101 and 102, uploads a file and pauses. Someone deletes order 101. The job resumes with OFFSET 2 and gets order 104. Order 103 is still in the database. It never appears in the export.&lt;/p&gt;
+&lt;figure style="margin:2em 0"&gt;&lt;img src="https://www.imshubh.com/assets/newsletter/oracle-flashback-paged-export.jpg" alt="Deleting row 101 shifts row 103 ahead of the next offset. A fixed SCN and a cursor after 102 return 103 and 104." style="width:100%;height:auto" /&gt;&lt;figcaption&gt;Two rows per page, ordered by order ID. Row 101 is deleted after page one.&lt;/figcaption&gt;&lt;/figure&gt;
+&lt;p&gt;Changing the cursor to order_id greater than 102 fixes this particular skip. Now suppose someone changes the amount on order 104 between pages. Your export contains yesterday’s amount for one order and today’s amount for another. Whether that matters depends on what the file promises.&lt;/p&gt;
+&lt;h2&gt;Decide what the timestamp on the file means&lt;/h2&gt;
+&lt;p&gt;For a live activity feed, the newest value may be exactly what you want. For a financial reconciliation file, I’d want every row to reflect the same database point in time. Under Oracle’s usual READ COMMITTED behavior, each individual query gets a consistent view. Independent page queries can start at different points.&lt;/p&gt;
+&lt;p&gt;Oracle Flashback Query lets you name the snapshot explicitly with a system change number, or SCN. Capture it once and persist it with the export ID before you write the first page.&lt;/p&gt;
+&lt;pre&gt;&lt;code&gt;SELECT DBMS_FLASHBACK.GET_SYSTEM_CHANGE_NUMBER AS export_scn
+FROM dual;&lt;/code&gt;&lt;/pre&gt;
+&lt;h2&gt;Use one SCN and a unique sort key&lt;/h2&gt;
+&lt;p&gt;Assume orders has a positive numeric primary key called order_id. Bind the captured SCN on every page and start last_id at zero. Run this on a table for which the export account has the required read and flashback privileges.&lt;/p&gt;
+&lt;pre&gt;&lt;code&gt;SELECT order_id, customer_id, amount
+FROM orders AS OF SCN :export_scn
+WHERE order_id &amp;gt; :last_id
+ORDER BY order_id
+FETCH FIRST 1000 ROWS ONLY;&lt;/code&gt;&lt;/pre&gt;
+&lt;p&gt;Advance last_id to the final ID actually written. If you join customers to resolve a display name, apply the same AS OF SCN to customers as well. A current customer name joined to historical orders can make a rerun differ even when the orders themselves are frozen.&lt;/p&gt;
+&lt;p&gt;For a report ordered by creation time, two orders may share a timestamp. With a non-null created_at, carry both values in the cursor and use the same pair in the sort.&lt;/p&gt;
+&lt;pre&gt;&lt;code&gt;WHERE created_at &amp;gt; :last_time
+   OR (created_at = :last_time AND order_id &amp;gt; :last_id)
+ORDER BY created_at, order_id&lt;/code&gt;&lt;/pre&gt;
+&lt;h2&gt;What happens if the worker dies after upload?&lt;/h2&gt;
+&lt;p&gt;Name each part using the export ID and the incoming cursor. Record the SCN, last emitted key, row count and file checksum in a manifest after the upload is durable. On retry, compare the existing part with the regenerated output before advancing. Appending blindly can duplicate a whole page even when the SQL is correct.&lt;/p&gt;
+&lt;h2&gt;A checkpoint can outlive its snapshot&lt;/h2&gt;
+&lt;p&gt;An SCN identifies a point in time. It does not reserve the undo Oracle needs to reconstruct it. A busy database may lose the required history while a worker is paused. If the query fails with ORA-01555, taking a fresh SCN for the remaining pages silently changes the meaning of the file.&lt;/p&gt;
+&lt;p&gt;Mark that export incomplete. Start a new export with a new SCN and a separate manifest if the original snapshot is unavailable. Before committing to a long resume window, measure the full export under representative write load and discuss undo capacity with the DBA. The recovery window includes time spent waiting for someone to notice the failed job.&lt;/p&gt;
+&lt;h2&gt;Sources&lt;/h2&gt;&lt;ul&gt;&lt;li&gt;&lt;a href="https://docs.oracle.com/en/database/oracle/oracle-database/19/sqlrf/SELECT.html" target="_blank" rel="noreferrer"&gt;Oracle SELECT and row limiting&lt;/a&gt;&lt;/li&gt;&lt;li&gt;&lt;a href="https://docs.oracle.com/en/database/oracle/oracle-database/19/adfns/flashback.html" target="_blank" rel="noreferrer"&gt;Oracle Flashback technology&lt;/a&gt;&lt;/li&gt;&lt;li&gt;&lt;a href="https://docs.oracle.com/en/database/oracle/oracle-database/19/arpls/DBMS_FLASHBACK.html" target="_blank" rel="noreferrer"&gt;DBMS_FLASHBACK reference&lt;/a&gt;&lt;/li&gt;&lt;/ul&gt;</atom:content></atom:entry><atom:entry><atom:title>Green on the Pull Request, Missing in the Merge Queue</atom:title><atom:id>https://www.imshubh.com/articles/github/github-merge-queue-checks.html</atom:id><atom:link href="https://www.imshubh.com/articles/github/github-merge-queue-checks.html" rel="alternate" /><atom:published>2026-12-22T12:00:00-08:00</atom:published><atom:updated>2026-12-22T12:00:00-08:00</atom:updated><atom:author><atom:name>Shubham Anandani</atom:name></atom:author><atom:summary>When a required check goes missing in a GitHub merge queue, trace the event, commit and check name before rerunning the pull request.</atom:summary><atom:category term="github" /><atom:category term="githubactions" /><atom:content type="html">&lt;p&gt;One pull request renames a method and updates every caller. Another adds a new caller using the old name. Both compile against main. Git can merge the changes cleanly because they touch different files. The compiler sees the conflict only after the two changes meet.&lt;/p&gt;
+&lt;figure style="margin:2em 0"&gt;&lt;img src="https://www.imshubh.com/assets/newsletter/github-merge-queue-checks.jpg" alt="Two pull requests pass independently. The merge queue tests a third candidate combining both changes with main." style="width:100%;height:auto" /&gt;&lt;figcaption&gt;The letters stand for illustrative revisions. A passing result belongs to the revision the job actually tested.&lt;/figcaption&gt;&lt;/figure&gt;
+&lt;p&gt;That’s the interesting case for a merge queue. A less interesting one is watching a perfectly good change time out because the build never started. The two problems look similar from a busy pull request page.&lt;/p&gt;
+&lt;h2&gt;Start with the commit under review&lt;/h2&gt;
+&lt;p&gt;A merge queue constructs a candidate from the base branch and queued changes. When GitHub asks for checks on a merge group, the candidate has its own SHA. Re-running a successful pull request workflow sends another result for the earlier revision. The queue still needs a result for the candidate.&lt;/p&gt;
+&lt;p&gt;Look at the event and head SHA together. For a repository using GitHub Actions, this command shows which revisions actually received a run.&lt;/p&gt;
+&lt;pre&gt;&lt;code&gt;gh run list --event merge_group --limit 10   --json headSha,workflowName,status,conclusion,url&lt;/code&gt;&lt;/pre&gt;
+&lt;p&gt;If there is no matching run, inspect the trigger in the workflow on the default branch. A workflow that listens only for pull_request events will never see the separate merge_group event.&lt;/p&gt;
+&lt;h2&gt;Use the same check name and a different checkout&lt;/h2&gt;
+&lt;p&gt;Here’s a small example for a repository with an executable Gradle wrapper and a compatible JDK on the runner. Let checkout use the revision supplied by each event. A hard-coded pull request head SHA can put the wrong code under test.&lt;/p&gt;
+&lt;pre&gt;&lt;code&gt;name: Java CI
+on:
+  pull_request:
+  merge_group:
+    types: [checks_requested]&lt;/code&gt;&lt;/pre&gt;
+&lt;p&gt;permissions:
+  contents: read&lt;/p&gt;
+&lt;p&gt;jobs:
+  compile:
+    name: catalog-compile
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Show candidate
+        run: |
+          echo "$GITHUB_EVENT_NAME $GITHUB_SHA"
+          git rev-parse HEAD
+      - run: ./gradlew clean test&lt;/p&gt;
+&lt;p&gt;Keep the required job name unique across workflows. Compare the two SHAs in the log. If a wrapper script switches branches later, print HEAD again immediately before compilation. A correct trigger can still run a build against stale code.&lt;/p&gt;
+&lt;h2&gt;When a green workflow proves too little&lt;/h2&gt;
+&lt;p&gt;Consider a job guarded by a condition that reads a label from the pull request payload. The merge group does not have the same single pull request context. A skipped job can report success even though the compiler never ran. Conversely, skipping an entire required workflow with a path filter can leave its check pending.&lt;/p&gt;
+&lt;p&gt;I’d keep the required compilation path unconditional for merge groups. In a large monorepo, compute affected modules from the combined candidate and its base. If that comparison fails, run the full build.&lt;/p&gt;
+&lt;h2&gt;Rehearse the failure with two small changes&lt;/h2&gt;
+&lt;p&gt;Use a scratch repository with the queue enabled. Queue the rename first and the new caller second. Depending on grouping, the first change may land before the second is evaluated. Either way, the candidate containing both should fail compilation. Fix the caller and look for a fresh candidate SHA with a successful build. That tells you the queue can catch an integration failure that neither individual review could see.&lt;/p&gt;
+&lt;h2&gt;Sources&lt;/h2&gt;&lt;ul&gt;&lt;li&gt;&lt;a href="https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows" target="_blank" rel="noreferrer"&gt;GitHub Actions merge group events&lt;/a&gt;&lt;/li&gt;&lt;li&gt;&lt;a href="https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax" target="_blank" rel="noreferrer"&gt;Workflow syntax and filters&lt;/a&gt;&lt;/li&gt;&lt;li&gt;&lt;a href="https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue" target="_blank" rel="noreferrer"&gt;Managing a GitHub merge queue&lt;/a&gt;&lt;/li&gt;&lt;/ul&gt;</atom:content></atom:entry><atom:entry><atom:title>Which 1:30 AM Did Your Java Service Schedule?</atom:title><atom:id>https://www.imshubh.com/articles/java/java-local-time-overlap.html</atom:id><atom:link href="https://www.imshubh.com/articles/java/java-local-time-overlap.html" rel="alternate" /><atom:published>2026-12-20T12:00:00-08:00</atom:published><atom:updated>2026-12-20T12:00:00-08:00</atom:updated><atom:author><atom:name>Shubham Anandani</atom:name></atom:author><atom:summary>A local timestamp can identify zero, one or two instants. Make the scheduling decision explicit before a daylight saving transition makes it for you.</atom:summary><atom:category term="java" /><atom:category term="datetime" /><atom:content type="html">&lt;p&gt;Two maintenance windows begin at 1:30 AM in Los Angeles on November 1, 2026. The first finishes in 45 minutes. The second begins an hour after the first. A dashboard that drops the offset makes them look like duplicate bookings.&lt;/p&gt;
+&lt;figure style="margin:2em 0"&gt;&lt;img src="https://www.imshubh.com/assets/newsletter/java-local-time-overlap.jpg" alt="On November 1, 2026 in Los Angeles, 01:30 occurs at 08:30 UTC and 09:30 UTC. The spring 02:30 falls in a gap." style="width:100%;height:auto" /&gt;&lt;figcaption&gt;Examples use America/Los_Angeles and the 2026 transition rules.&lt;/figcaption&gt;&lt;/figure&gt;
+&lt;p&gt;If a client sends only the local date, time and zone, which booking did it mean? Java can pick a valid answer. It cannot tell you which one the operator intended.&lt;/p&gt;
+&lt;h2&gt;Ask for all the valid offsets&lt;/h2&gt;
+&lt;p&gt;LocalDateTime.atZone usually does what people expect on an ordinary day. In an overlap it normally chooses the earlier offset. In a gap it shifts the time forward by the gap length. Those defaults are convenient for a calendar view. I’d make both decisions explicit at a booking API.&lt;/p&gt;
+&lt;p&gt;Save the following as Booking.java and run it with java Booking.java on JDK 21. The first two calls resolve the same wall time. The last line shows what the spring transition does to the list of choices.&lt;/p&gt;
+&lt;pre&gt;&lt;code&gt;import java.time.*;&lt;/code&gt;&lt;/pre&gt;
+&lt;p&gt;class Booking {
+    static final ZoneId LA = ZoneId.of("America/Los_Angeles");&lt;/p&gt;
+&lt;p&gt;    static Instant resolve(LocalDateTime wall, ZoneOffset choice) {
+        var offsets = LA.getRules().getValidOffsets(wall);
+        if (offsets.isEmpty())
+            throw new IllegalArgumentException("Skipped local time");
+        if (offsets.size() &amp;gt; 1 &amp;amp;&amp;amp; choice == null)
+            throw new IllegalArgumentException("Choose " + offsets);
+        var offset = choice == null ? offsets.get(0) : choice;
+        return ZonedDateTime.ofStrict(wall, offset, LA).toInstant();
+    }&lt;/p&gt;
+&lt;p&gt;    public static void main(String[] args) {
+        var wall = LocalDateTime.parse("2026-11-01T01:30");
+        for (var offset : LA.getRules().getValidOffsets(wall))
+            System.out.println(offset + " " + resolve(wall, offset));
+        System.out.println(LA.getRules().getValidOffsets(
+            LocalDateTime.parse("2026-03-08T02:30")));
+    }
+}&lt;/p&gt;
+&lt;h2&gt;Why validate an offset the caller already chose?&lt;/h2&gt;
+&lt;p&gt;A client might cache December’s offset and submit it for July. Converting straight through that offset produces a perfectly valid instant for the wrong local hour. The strict factory checks that the supplied offset belongs to the requested zone at that local time. Translate its DateTimeException into a validation response the client can act on.&lt;/p&gt;
+&lt;p&gt;For the November overlap, show both choices with their UTC equivalents. For the spring gap, offer the next available slot and let the user confirm. A scheduling service that silently moves a 2:30 appointment to 3:30 can collide with an existing reservation.&lt;/p&gt;
+&lt;h2&gt;What should survive a rules update?&lt;/h2&gt;
+&lt;p&gt;For a one-time maintenance job, persist the chosen instant plus the local input, zone and offset for audit. Use the instant to order executions. In the first booking, adding 45 elapsed minutes to 08:30 UTC lands at 09:15 UTC, displayed as 1:15 AM after the fallback. The end looks earlier on a wall clock.&lt;/p&gt;
+&lt;p&gt;For a daily store opening, preserve the local recurrence and zone instead. Resolve each date under an explicit gap and overlap policy. Adding 24 hours to yesterday’s instant answers a different question from opening at the same local hour tomorrow.&lt;/p&gt;
+&lt;h2&gt;Sources&lt;/h2&gt;&lt;ul&gt;&lt;li&gt;&lt;a href="https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/time/zone/ZoneRules.html" target="_blank" rel="noreferrer"&gt;Java ZoneRules and valid offsets&lt;/a&gt;&lt;/li&gt;&lt;li&gt;&lt;a href="https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/time/ZonedDateTime.html" target="_blank" rel="noreferrer"&gt;Java ZonedDateTime and strict resolution&lt;/a&gt;&lt;/li&gt;&lt;/ul&gt;</atom:content></atom:entry><atom:entry><atom:title>The Message Arrived Twice. Did Azure Service Bus Miss a Duplicate?</atom:title><atom:id>https://www.imshubh.com/articles/microsoft/service-bus-two-kinds-of-duplicates.html</atom:id><atom:link href="https://www.imshubh.com/articles/microsoft/service-bus-two-kinds-of-duplicates.html" rel="alternate" /><atom:published>2026-12-18T12:00:00-08:00</atom:published><atom:updated>2026-12-18T12:00:00-08:00</atom:updated><atom:author><atom:name>Shubham Anandani</atom:name></atom:author><atom:summary>A retry after a lost send acknowledgment and a redelivery after a lost lock can look identical in logs. They need different fixes.</atom:summary><atom:category term="microsoft" /><atom:category term="azure" /><atom:category term="servicebus" /><atom:content type="html">&lt;p&gt;A warehouse sees two packing slips for order 784. Duplicate detection is enabled on the Azure Service Bus queue. The first question I’d ask is how many times the broker accepted the message. A second trip through the handler can happen after a single successful send.&lt;/p&gt;
+&lt;figure style="margin:2em 0"&gt;&lt;img src="https://www.imshubh.com/assets/newsletter/service-bus-two-kinds-of-duplicates.jpg" alt="A send retry is checked against the broker history, while a redelivered message needs a durable consumer record." style="width:100%;height:auto" /&gt;&lt;figcaption&gt;The third row is a legitimate second operation. An order ID alone would suppress it.&lt;/figcaption&gt;&lt;/figure&gt;
+&lt;h2&gt;Follow the acknowledgment in each direction&lt;/h2&gt;
+&lt;p&gt;The producer sends a command. Service Bus stores it, but the acknowledgment never reaches the producer. On retry, the producer can supply the same MessageId. With duplicate detection enabled and the ID still in the history window, the broker acknowledges the duplicate send and drops the new copy.&lt;/p&gt;
+&lt;p&gt;Now move the failure to the other end. A worker receives the command in PeekLock mode, commits the packing request and crashes before it completes the message. When the lock expires, Service Bus can deliver that same message again. No second send passed through the duplicate detector.&lt;/p&gt;
+&lt;h2&gt;Choose the smallest business action you can name&lt;/h2&gt;
+&lt;p&gt;Order 784 ships in two boxes. Using 784 as the message ID could suppress the second box. Generating a fresh UUID inside every retry lets a single box through twice. Persist the identity when the shipment is created and reuse it on retries.&lt;/p&gt;
+&lt;pre&gt;&lt;code&gt;order 784, shipment 1     pack:784:1
+retry of shipment 1       pack:784:1
+order 784, shipment 2     pack:784:2&lt;/code&gt;&lt;/pre&gt;
+&lt;p&gt;For a partitioned entity, duplicate detection considers the partition key along with MessageId. Keep the routing key stable on retries. Size the history window for plausible sender retries and measure its throughput cost. A replay from last month may fall well outside that window.&lt;/p&gt;
+&lt;h2&gt;Make the database decide which worker won&lt;/h2&gt;
+&lt;p&gt;Suppose the handler writes to PostgreSQL. Give the inbox a unique constraint on consumer name and operation ID. The following statement creates a packing request only when this consumer first claims the operation. The parameters represent the stable operation ID and shipment ID.&lt;/p&gt;
+&lt;pre&gt;&lt;code&gt;WITH claimed AS (
+  INSERT INTO inbox (consumer, operation_id)
+  VALUES ('packing', $1)
+  ON CONFLICT (consumer, operation_id) DO NOTHING
+  RETURNING operation_id
+)
+INSERT INTO packing_request (operation_id, shipment_id)
+SELECT operation_id, $2 FROM claimed;&lt;/code&gt;&lt;/pre&gt;
+&lt;p&gt;Commit before completing the message. A failure before commit rolls back both writes. A failure after commit leaves a durable claim, so a second delivery inserts zero rows. If the same ID arrives with different shipment details, flag the conflict for review. Store enough of the original request to make that comparison.&lt;/p&gt;
+&lt;h2&gt;A printer complicates the story&lt;/h2&gt;
+&lt;p&gt;The database can atomically record the intent to print. It cannot roll back a label that already came out. Give the print service the same operation ID and keep its job receipt. If it cannot look up prior jobs, route ambiguous outcomes to reconciliation before sending another label.&lt;/p&gt;
+&lt;p&gt;To rehearse the failure, stop a staging consumer just after commit and before completion. Let another worker receive the command. Look for two handler attempts, one packing request and one downstream job. A queue with zero duplicates at send time can still exercise this entire path.&lt;/p&gt;
+&lt;h2&gt;Sources&lt;/h2&gt;&lt;ul&gt;&lt;li&gt;&lt;a href="https://learn.microsoft.com/en-us/azure/service-bus-messaging/duplicate-detection" target="_blank" rel="noreferrer"&gt;Azure Service Bus duplicate detection&lt;/a&gt;&lt;/li&gt;&lt;li&gt;&lt;a href="https://learn.microsoft.com/en-us/azure/service-bus-messaging/message-transfers-locks-settlement" target="_blank" rel="noreferrer"&gt;Message locks and settlement&lt;/a&gt;&lt;/li&gt;&lt;li&gt;&lt;a href="https://www.postgresql.org/docs/current/sql-insert.html" target="_blank" rel="noreferrer"&gt;PostgreSQL INSERT and ON CONFLICT&lt;/a&gt;&lt;/li&gt;&lt;/ul&gt;</atom:content></atom:entry><atom:entry><atom:title>The Red Pixel Test for OpenVINO Preprocessing</atom:title><atom:id>https://www.imshubh.com/articles/intel/openvino-red-pixel-test.html</atom:id><atom:link href="https://www.imshubh.com/articles/intel/openvino-red-pixel-test.html" rel="alternate" /><atom:published>2026-12-17T12:00:00-08:00</atom:published><atom:updated>2026-12-17T12:00:00-08:00</atom:updated><atom:author><atom:name>Shubham Anandani</atom:name></atom:author><atom:summary>Use three synthetic pixels to catch a channel swap, a layout mistake and a scaling error before benchmarking an OpenVINO model.</atom:summary><atom:category term="intel" /><atom:category term="openvino" /><atom:content type="html">&lt;p&gt;A classifier agrees with the training notebook on a grayscale image. On a red delivery van, the top prediction changes. Before comparing model weights or blaming quantization, I’d replace the photograph with three pixels.&lt;/p&gt;
+&lt;figure style="margin:2em 0"&gt;&lt;img src="https://www.imshubh.com/assets/newsletter/openvino-red-pixel-test.jpg" alt="A BGR red pixel of 0, 0, 255 becomes RGB 255, 0, 0 and then normalized RGB 1, 0, 0." style="width:100%;height:auto" /&gt;&lt;figcaption&gt;This example assumes an RGB model trained on values from zero to one.&lt;/figcaption&gt;&lt;/figure&gt;
+&lt;p&gt;Gray is a poor test for channel order. Reverse red and blue in a pixel whose three values are 128 and the input is identical. A bright red pixel gives you an answer you can calculate on paper.&lt;/p&gt;
+&lt;h2&gt;Write down both ends of the contract&lt;/h2&gt;
+&lt;p&gt;Assume the camera gives us unsigned bytes in BGR order, laid out as batch, height, width, channels. The model expects float32 RGB, channels first, with each value divided by 255. These are assumptions for this example. Confirm them against the training transform and inspect the exported graph for normalization already folded into the model.&lt;/p&gt;
+&lt;p&gt;A layout conversion moves axes. A color conversion changes what each channel means. You can get the right tensor shape and still put red in the blue plane.&lt;/p&gt;
+&lt;h2&gt;Let the model show you its input&lt;/h2&gt;
+&lt;p&gt;Use a pass-through graph to expose the result of preprocessing. This Python example needs NumPy and OpenVINO with the CPU plugin. Two rows and three columns give the rows different content and make a transposition visible.&lt;/p&gt;
+&lt;pre&gt;&lt;code&gt;import numpy as np
+import openvino as ov
+from openvino import opset13 as ops
+from openvino.preprocess import PrePostProcessor, ColorFormat&lt;/code&gt;&lt;/pre&gt;
+&lt;p&gt;x = ops.parameter([1, 3, 2, 3], np.float32)
+model = ov.Model([ops.result(x)], [x])
+pp = PrePostProcessor(model)
+inp = pp.input()
+inp.tensor().set_element_type(ov.Type.u8).set_layout(
+    ov.Layout("NHWC")).set_color_format(ColorFormat.BGR)
+inp.model().set_layout(ov.Layout("NCHW"))
+inp.preprocess().convert_color(ColorFormat.RGB).convert_element_type(
+    ov.Type.f32).scale(255.0)&lt;/p&gt;
+&lt;p&gt;run = ov.Core().compile_model(pp.build(), "CPU")
+frame = np.zeros((1, 2, 3, 3), dtype=np.uint8)
+frame[0, 0] = [[0, 0, 255], [0, 255, 0], [255, 0, 0]]
+out = run([frame])[0]
+np.testing.assert_allclose(out[0, :, 0, :], np.eye(3), atol=1e-6)
+np.testing.assert_allclose(out[0, :, 1, :], 0, atol=1e-6)&lt;/p&gt;
+&lt;h2&gt;Read the pattern before changing the code&lt;/h2&gt;
+&lt;p&gt;The first row is red, green, blue. Read each output channel across that row and the three bright values form the diagonal of an identity matrix. If the diagonal runs the other way, inspect the channel conversion. Peaks around 0.00392 suggest a second division by 255. A bright value in the black row points toward indexing or layout.&lt;/p&gt;
+&lt;h2&gt;What three pixels miss&lt;/h2&gt;
+&lt;p&gt;A pure red pixel stays red through many resize operations. Add a non-square image with a bright marker in one corner to compare cropping and letterboxing next. Then pass one real frame through both the training pipeline and the deployed pipeline. Compare the same intermediate tensor before looking at the final label.&lt;/p&gt;
+&lt;p&gt;I’d keep the synthetic fixture alongside the model. It gives the next engineer a small, deterministic way to tell whether a camera adapter changed what the model sees.&lt;/p&gt;
+&lt;h2&gt;Sources&lt;/h2&gt;&lt;ul&gt;&lt;li&gt;&lt;a href="https://docs.openvino.ai/2026/openvino-workflow/running-inference/optimize-inference/optimize-preprocessing/preprocessing-api-details.html" target="_blank" rel="noreferrer"&gt;OpenVINO preprocessing API details&lt;/a&gt;&lt;/li&gt;&lt;li&gt;&lt;a href="https://docs.openvino.ai/2026/openvino-workflow/running-inference/optimize-inference/optimize-preprocessing.html" target="_blank" rel="noreferrer"&gt;OpenVINO preprocessing overview&lt;/a&gt;&lt;/li&gt;&lt;/ul&gt;</atom:content></atom:entry><atom:entry><atom:title>Why a Docker Volume Still Serves Yesterday’s Files</atom:title><atom:id>https://www.imshubh.com/articles/docker/docker-volume-old-files.html</atom:id><atom:link href="https://www.imshubh.com/articles/docker/docker-volume-old-files.html" rel="alternate" /><atom:published>2026-12-15T12:00:00-08:00</atom:published><atom:updated>2026-12-15T12:00:00-08:00</atom:updated><atom:author><atom:name>Shubham Anandani</atom:name></atom:author><atom:summary>A Docker image upgrade can leave the old files in production. Recreate the problem with two builds and one named volume.</atom:summary><atom:category term="docker" /><atom:category term="containers" /><atom:content type="html">&lt;p&gt;The release page says v2. The running container has the right image digest. A customer downloads a report and sees last quarter’s logo. Replacing the container a second time produces exactly the same report.&lt;/p&gt;
+&lt;figure style="margin:2em 0"&gt;&lt;img src="https://www.imshubh.com/assets/newsletter/docker-volume-old-files.jpg" alt="Image v2 reads v1 with the existing volume and v2 with an empty volume under default copy behavior." style="width:100%;height:auto" /&gt;&lt;figcaption&gt;The image is identical in the last two rows. Only the attached volume changes.&lt;/figcaption&gt;&lt;/figure&gt;
+&lt;p&gt;I’d look at where the service reads the template. If the image ships it under /data and a volume covers that directory, inspecting the image alone tells you very little about the file the application opened.&lt;/p&gt;
+&lt;h2&gt;Reproduce it with a one-line template&lt;/h2&gt;
+&lt;p&gt;Use an empty directory and a disposable Docker environment. Save this as Dockerfile. The image has one job, to print the version of the template it can see.&lt;/p&gt;
+&lt;pre&gt;&lt;code&gt;FROM alpine:3.22
+ARG REV
+RUN mkdir -p /data &amp;amp;&amp;amp; echo "$REV" &amp;gt; /data/template
+CMD ["cat", "/data/template"]&lt;/code&gt;&lt;/pre&gt;
+&lt;p&gt;Build the two images and let Docker allocate a fresh named volume. Save the generated name so both containers get the same storage.&lt;/p&gt;
+&lt;pre&gt;&lt;code&gt;docker build --build-arg REV=v1 -t report:v1 .
+docker build --build-arg REV=v2 -t report:v2 .
+vol=$(docker volume create)
+docker run --rm -v "$vol:/data" report:v1
+docker run --rm -v "$vol:/data" report:v2
+docker run --rm report:v2&lt;/code&gt;&lt;/pre&gt;
+&lt;p&gt;Expect v1, v1, v2. Docker normally copies existing files from the image directory into an empty volume when it mounts it. The second run finds a populated volume. Its contents obscure the directory in the new image. Removing the first container left that named volume intact.&lt;/p&gt;
+&lt;h2&gt;The experiment that rules out a stale image&lt;/h2&gt;
+&lt;p&gt;Run v2 again with a fresh volume and explicitly disable the initial copy.&lt;/p&gt;
+&lt;pre&gt;&lt;code&gt;blank=$(docker volume create)
+docker run --rm \
+  --mount "type=volume,src=$blank,dst=/data,volume-nocopy" \
+  report:v2&lt;/code&gt;&lt;/pre&gt;
+&lt;p&gt;Now cat should report a missing file. The mount still hides the image directory. The option only prevents the copy. A bind mount of an empty host directory also obscures the image files, so check the mount type before you infer how an existing file got there.&lt;/p&gt;
+&lt;h2&gt;Who gets to update the template?&lt;/h2&gt;
+&lt;p&gt;If the release owns it, put the template in /opt/report/defaults and mount only the customer overrides directory. Resolve an override first, then fall back to the shipped file. Log the selected path and template revision alongside the report ID. A customer who never customized anything will pick up the next release automatically.&lt;/p&gt;
+&lt;p&gt;For an existing installation, compare the stored template with the original v1 default before moving it. A difference may be a customer edit. If you can’t recover the original, keep the stored copy and ask the owner to review it. Deleting a production volume to refresh one file can erase every other report in it.&lt;/p&gt;
+&lt;p&gt;When you’re done with the example, remove only the two disposable volumes created above.&lt;/p&gt;
+&lt;pre&gt;&lt;code&gt;docker volume rm "$vol" "$blank"&lt;/code&gt;&lt;/pre&gt;
+&lt;h2&gt;Sources&lt;/h2&gt;&lt;ul&gt;&lt;li&gt;&lt;a href="https://docs.docker.com/engine/storage/volumes/" target="_blank" rel="noreferrer"&gt;Docker volumes and initial copy behavior&lt;/a&gt;&lt;/li&gt;&lt;li&gt;&lt;a href="https://docs.docker.com/reference/cli/docker/container/run/" target="_blank" rel="noreferrer"&gt;Docker container run options&lt;/a&gt;&lt;/li&gt;&lt;/ul&gt;</atom:content></atom:entry><atom:entry><atom:title>OCI Terraform Drift: Turn a Detection Run Into a Safe Change Review</atom:title><atom:id>https://www.imshubh.com/articles/oracle-ace/oci-terraform-drift-safe-change-review.html</atom:id><atom:link href="https://www.imshubh.com/articles/oracle-ace/oci-terraform-drift-safe-change-review.html" rel="alternate" /><atom:published>2026-11-22T12:00:00-08:00</atom:published><atom:updated>2026-11-22T12:00:00-08:00</atom:updated><atom:author><atom:name>Shubham Anandani</atom:name></atom:author><atom:summary>A drift report can be correct even when the next Terraform plan shows no change. Compare the last apply, the live resource and the proposed configuration.</atom:summary><atom:category term="oracle" /><atom:category term="oci" /><atom:content type="html">&lt;p&gt;A Resource Manager stack reports drift on a subnet. The engineer who owns the stack opens a Terraform plan and sees no change to the tag in question. Both results can be correct. The first thing I’d ask for is the revision used for each comparison.&lt;/p&gt;
 &lt;figure style="margin:2em 0"&gt;&lt;img src="https://www.imshubh.com/assets/newsletter/oracle-oci-drift.jpg" alt="A subnet was tagged blue at apply and green in OCI. A blue proposal reverts it, green keeps it and red introduces a third value." style="width:100%;height:auto" /&gt;&lt;figcaption&gt;Example for one managed freeform tag. Each row starts with the same last apply and live value.&lt;/figcaption&gt;&lt;/figure&gt;
 &lt;h2&gt;Write down three values&lt;/h2&gt;
 &lt;p&gt;Suppose the last apply set a freeform tag called lane to blue. During an incident an operator changed it to green in OCI. Later someone updated the Terraform configuration to green, but the stack has yet to apply that revision.&lt;/p&gt;

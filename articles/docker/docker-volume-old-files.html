@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="A Docker image upgrade can leave the old files in production. Recreate the problem with two builds and one named volume." />
+    <title>Why a Docker Volume Still Serves Yesterday’s Files | imshubh.com</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=Playfair+Display:ital,wght@0,500;0,600;1,500;1,600&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="../../styles.css" />
+    <link rel="icon" href="../../assets/icon.svg" type="image/svg+xml" />
+    <link rel="canonical" href="https://www.imshubh.com/articles/docker/docker-volume-old-files.html" />
+    <meta property="article:published_time" content="2026-12-15T12:00:00-08:00" />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="Why a Docker Volume Still Serves Yesterday’s Files" />
+    <meta name="twitter:description" content="A Docker image upgrade can leave the old files in production. Recreate the problem with two builds and one named volume." />
+    <meta property="og:type" content="article" />
+    <meta property="og:title" content="Why a Docker Volume Still Serves Yesterday’s Files" />
+    <meta property="og:description" content="A Docker image upgrade can leave the old files in production. Recreate the problem with two builds and one named volume." />
+    <meta property="og:url" content="https://www.imshubh.com/articles/docker/docker-volume-old-files.html" />
+    <meta property="og:image" content="https://www.imshubh.com/assets/newsletter/docker-volume-old-files.jpg" />
+    <meta property="article:author" content="Shubham Anandani" />
+    <meta property="article:tag" content="docker" />
+    <meta property="article:tag" content="containers" />
+    <link rel="alternate" type="application/rss+xml" title="RSS" href="https://www.imshubh.com/rss.xml" />
+    <link rel="alternate" type="application/atom+xml" title="Atom" href="https://www.imshubh.com/atom.xml" />
+    <script type="application/ld+json">{"@context":"https://schema.org","@type":"Article","headline":"Why a Docker Volume Still Serves Yesterday’s Files","datePublished":"2026-12-15T12:00:00-08:00","author":{"@type":"Person","name":"Shubham Anandani","url":"https://www.imshubh.com/"},"image":"https://www.imshubh.com/assets/newsletter/docker-volume-old-files.jpg","description":"A Docker image upgrade can leave the old files in production. Recreate the problem with two builds and one named volume.","mainEntityOfPage":{"@type":"WebPage","@id":"https://www.imshubh.com/articles/docker/docker-volume-old-files.html"}}</script>
+  </head>
+  <body class="blog-page article-page">
+    <header class="site-header"><div class="brand-block"><a class="brand" href="../../#top" aria-label="Home">imshubh<span>.</span></a><p class="brand-tagline">Product leader · IEEE Senior Member · CMU MSE board member</p></div><nav aria-label="Primary navigation"><a href="../../#about">About</a><a href="../../#practice">What I do</a><a href="../../#recognition">Recognition</a><a href="../../#research">Research</a><a href="../../#outcomes">Impact</a><a href="../../#community">Community</a><a href="../../blog.html" class="active">Writing</a><a href="../../#connect">Connect</a></nav><a class="menu-link" href="../../#connect">Connect<span>↗</span></a></header>
+    <main><article class="article-document"><a class="article-back" href="../../blog.html#docker">← Docker articles</a>
+      <header class="article-document-header"><p class="kicker">Docker / Volume lifecycle</p><h1>Why a Docker Volume Still Serves Yesterday’s Files</h1><p class="article-deck">A Docker image upgrade can leave the old files in production. Recreate the problem with two builds and one named volume.</p><div class="article-document-meta"><span>Shubham Anandani</span><span>·</span><time datetime="2026-12-15T12:00:00-08:00">Published December 15, 2026</time><span>·</span><span>3 min read</span></div></header>
+      <div class="article-prose"><p>The release page says v2. The running container has the right image digest. A customer downloads a report and sees last quarter’s logo. Replacing the container a second time produces exactly the same report.</p>
+<figure style="margin:2em 0"><img src="https://www.imshubh.com/assets/newsletter/docker-volume-old-files.jpg" alt="Image v2 reads v1 with the existing volume and v2 with an empty volume under default copy behavior." style="width:100%;height:auto" /><figcaption>The image is identical in the last two rows. Only the attached volume changes.</figcaption></figure>
+<p>I’d look at where the service reads the template. If the image ships it under /data and a volume covers that directory, inspecting the image alone tells you very little about the file the application opened.</p>
+<h2>Reproduce it with a one-line template</h2>
+<p>Use an empty directory and a disposable Docker environment. Save this as Dockerfile. The image has one job, to print the version of the template it can see.</p>
+<pre><code>FROM alpine:3.22
+ARG REV
+RUN mkdir -p /data &amp;&amp; echo "$REV" &gt; /data/template
+CMD ["cat", "/data/template"]</code></pre>
+<p>Build the two images and let Docker allocate a fresh named volume. Save the generated name so both containers get the same storage.</p>
+<pre><code>docker build --build-arg REV=v1 -t report:v1 .
+docker build --build-arg REV=v2 -t report:v2 .
+vol=$(docker volume create)
+docker run --rm -v "$vol:/data" report:v1
+docker run --rm -v "$vol:/data" report:v2
+docker run --rm report:v2</code></pre>
+<p>Expect v1, v1, v2. Docker normally copies existing files from the image directory into an empty volume when it mounts it. The second run finds a populated volume. Its contents obscure the directory in the new image. Removing the first container left that named volume intact.</p>
+<h2>The experiment that rules out a stale image</h2>
+<p>Run v2 again with a fresh volume and explicitly disable the initial copy.</p>
+<pre><code>blank=$(docker volume create)
+docker run --rm \
+  --mount "type=volume,src=$blank,dst=/data,volume-nocopy" \
+  report:v2</code></pre>
+<p>Now cat should report a missing file. The mount still hides the image directory. The option only prevents the copy. A bind mount of an empty host directory also obscures the image files, so check the mount type before you infer how an existing file got there.</p>
+<h2>Who gets to update the template?</h2>
+<p>If the release owns it, put the template in /opt/report/defaults and mount only the customer overrides directory. Resolve an override first, then fall back to the shipped file. Log the selected path and template revision alongside the report ID. A customer who never customized anything will pick up the next release automatically.</p>
+<p>For an existing installation, compare the stored template with the original v1 default before moving it. A difference may be a customer edit. If you can’t recover the original, keep the stored copy and ask the owner to review it. Deleting a production volume to refresh one file can erase every other report in it.</p>
+<p>When you’re done with the example, remove only the two disposable volumes created above.</p>
+<pre><code>docker volume rm "$vol" "$blank"</code></pre>
+<h2>Sources</h2><ul><li><a href="https://docs.docker.com/engine/storage/volumes/" target="_blank" rel="noreferrer">Docker volumes and initial copy behavior</a></li><li><a href="https://docs.docker.com/reference/cli/docker/container/run/" target="_blank" rel="noreferrer">Docker container run options</a></li></ul></div>
+      <footer class="article-copyright">© 2026 Shubham Anandani. All rights reserved.</footer>
+    </article></main>
+    <footer><a class="brand" href="../../index.html#top">imshubh<span>.</span></a><span>© <span id="year"></span> Shubham Anandani</span><span><a href="../../blog.html">Writing</a> · <a href="https://www.linkedin.com/in/shubhamanandani" target="_blank" rel="noreferrer">LinkedIn ↗</a></span></footer><script src="../../script.js"></script>
+  </body>
+</html>

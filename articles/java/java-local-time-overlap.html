@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="A local timestamp can identify zero, one or two instants. Make the scheduling decision explicit before a daylight saving transition makes it for you." />
+    <title>Which 1:30 AM Did Your Java Service Schedule? | imshubh.com</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=Playfair+Display:ital,wght@0,500;0,600;1,500;1,600&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="../../styles.css" />
+    <link rel="icon" href="../../assets/icon.svg" type="image/svg+xml" />
+    <link rel="canonical" href="https://www.imshubh.com/articles/java/java-local-time-overlap.html" />
+    <meta property="article:published_time" content="2026-12-20T12:00:00-08:00" />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="Which 1:30 AM Did Your Java Service Schedule?" />
+    <meta name="twitter:description" content="A local timestamp can identify zero, one or two instants. Make the scheduling decision explicit before a daylight saving transition makes it for you." />
+    <meta property="og:type" content="article" />
+    <meta property="og:title" content="Which 1:30 AM Did Your Java Service Schedule?" />
+    <meta property="og:description" content="A local timestamp can identify zero, one or two instants. Make the scheduling decision explicit before a daylight saving transition makes it for you." />
+    <meta property="og:url" content="https://www.imshubh.com/articles/java/java-local-time-overlap.html" />
+    <meta property="og:image" content="https://www.imshubh.com/assets/newsletter/java-local-time-overlap.jpg" />
+    <meta property="article:author" content="Shubham Anandani" />
+    <meta property="article:tag" content="java" />
+    <meta property="article:tag" content="datetime" />
+    <link rel="alternate" type="application/rss+xml" title="RSS" href="https://www.imshubh.com/rss.xml" />
+    <link rel="alternate" type="application/atom+xml" title="Atom" href="https://www.imshubh.com/atom.xml" />
+    <script type="application/ld+json">{"@context":"https://schema.org","@type":"Article","headline":"Which 1:30 AM Did Your Java Service Schedule?","datePublished":"2026-12-20T12:00:00-08:00","author":{"@type":"Person","name":"Shubham Anandani","url":"https://www.imshubh.com/"},"image":"https://www.imshubh.com/assets/newsletter/java-local-time-overlap.jpg","description":"A local timestamp can identify zero, one or two instants. Make the scheduling decision explicit before a daylight saving transition makes it for you.","mainEntityOfPage":{"@type":"WebPage","@id":"https://www.imshubh.com/articles/java/java-local-time-overlap.html"}}</script>
+  </head>
+  <body class="blog-page article-page">
+    <header class="site-header"><div class="brand-block"><a class="brand" href="../../#top" aria-label="Home">imshubh<span>.</span></a><p class="brand-tagline">Product leader · IEEE Senior Member · CMU MSE board member</p></div><nav aria-label="Primary navigation"><a href="../../#about">About</a><a href="../../#practice">What I do</a><a href="../../#recognition">Recognition</a><a href="../../#research">Research</a><a href="../../#outcomes">Impact</a><a href="../../#community">Community</a><a href="../../blog.html" class="active">Writing</a><a href="../../#connect">Connect</a></nav><a class="menu-link" href="../../#connect">Connect<span>↗</span></a></header>
+    <main><article class="article-document"><a class="article-back" href="../../blog.html#java">← Java articles</a>
+      <header class="article-document-header"><p class="kicker">Java / Date and time</p><h1>Which 1:30 AM Did Your Java Service Schedule?</h1><p class="article-deck">A local timestamp can identify zero, one or two instants. Make the scheduling decision explicit before a daylight saving transition makes it for you.</p><div class="article-document-meta"><span>Shubham Anandani</span><span>·</span><time datetime="2026-12-20T12:00:00-08:00">Published December 20, 2026</time><span>·</span><span>3 min read</span></div></header>
+      <div class="article-prose"><p>Two maintenance windows begin at 1:30 AM in Los Angeles on November 1, 2026. The first finishes in 45 minutes. The second begins an hour after the first. A dashboard that drops the offset makes them look like duplicate bookings.</p>
+<figure style="margin:2em 0"><img src="https://www.imshubh.com/assets/newsletter/java-local-time-overlap.jpg" alt="On November 1, 2026 in Los Angeles, 01:30 occurs at 08:30 UTC and 09:30 UTC. The spring 02:30 falls in a gap." style="width:100%;height:auto" /><figcaption>Examples use America/Los_Angeles and the 2026 transition rules.</figcaption></figure>
+<p>If a client sends only the local date, time and zone, which booking did it mean? Java can pick a valid answer. It cannot tell you which one the operator intended.</p>
+<h2>Ask for all the valid offsets</h2>
+<p>LocalDateTime.atZone usually does what people expect on an ordinary day. In an overlap it normally chooses the earlier offset. In a gap it shifts the time forward by the gap length. Those defaults are convenient for a calendar view. I’d make both decisions explicit at a booking API.</p>
+<p>Save the following as Booking.java and run it with java Booking.java on JDK 21. The first two calls resolve the same wall time. The last line shows what the spring transition does to the list of choices.</p>
+<pre><code>import java.time.*;</code></pre>
+<p>class Booking {
+    static final ZoneId LA = ZoneId.of("America/Los_Angeles");</p>
+<p>    static Instant resolve(LocalDateTime wall, ZoneOffset choice) {
+        var offsets = LA.getRules().getValidOffsets(wall);
+        if (offsets.isEmpty())
+            throw new IllegalArgumentException("Skipped local time");
+        if (offsets.size() &gt; 1 &amp;&amp; choice == null)
+            throw new IllegalArgumentException("Choose " + offsets);
+        var offset = choice == null ? offsets.get(0) : choice;
+        return ZonedDateTime.ofStrict(wall, offset, LA).toInstant();
+    }</p>
+<p>    public static void main(String[] args) {
+        var wall = LocalDateTime.parse("2026-11-01T01:30");
+        for (var offset : LA.getRules().getValidOffsets(wall))
+            System.out.println(offset + " " + resolve(wall, offset));
+        System.out.println(LA.getRules().getValidOffsets(
+            LocalDateTime.parse("2026-03-08T02:30")));
+    }
+}</p>
+<h2>Why validate an offset the caller already chose?</h2>
+<p>A client might cache December’s offset and submit it for July. Converting straight through that offset produces a perfectly valid instant for the wrong local hour. The strict factory checks that the supplied offset belongs to the requested zone at that local time. Translate its DateTimeException into a validation response the client can act on.</p>
+<p>For the November overlap, show both choices with their UTC equivalents. For the spring gap, offer the next available slot and let the user confirm. A scheduling service that silently moves a 2:30 appointment to 3:30 can collide with an existing reservation.</p>
+<h2>What should survive a rules update?</h2>
+<p>For a one-time maintenance job, persist the chosen instant plus the local input, zone and offset for audit. Use the instant to order executions. In the first booking, adding 45 elapsed minutes to 08:30 UTC lands at 09:15 UTC, displayed as 1:15 AM after the fallback. The end looks earlier on a wall clock.</p>
+<p>For a daily store opening, preserve the local recurrence and zone instead. Resolve each date under an explicit gap and overlap policy. Adding 24 hours to yesterday’s instant answers a different question from opening at the same local hour tomorrow.</p>
+<h2>Sources</h2><ul><li><a href="https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/time/zone/ZoneRules.html" target="_blank" rel="noreferrer">Java ZoneRules and valid offsets</a></li><li><a href="https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/time/ZonedDateTime.html" target="_blank" rel="noreferrer">Java ZonedDateTime and strict resolution</a></li></ul></div>
+      <footer class="article-copyright">© 2026 Shubham Anandani. All rights reserved.</footer>
+    </article></main>
+    <footer><a class="brand" href="../../index.html#top">imshubh<span>.</span></a><span>© <span id="year"></span> Shubham Anandani</span><span><a href="../../blog.html">Writing</a> · <a href="https://www.linkedin.com/in/shubhamanandani" target="_blank" rel="noreferrer">LinkedIn ↗</a></span></footer><script src="../../script.js"></script>
+  </body>
+</html>

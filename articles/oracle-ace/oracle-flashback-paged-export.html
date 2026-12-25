@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="A resumable export needs a stable database snapshot and a stable cursor. Use one Oracle SCN to keep every page on the same version of the data." />
+    <title>One Oracle Export, One Point in Time | imshubh.com</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=Playfair+Display:ital,wght@0,500;0,600;1,500;1,600&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="../../styles.css" />
+    <link rel="icon" href="../../assets/icon.svg" type="image/svg+xml" />
+    <link rel="canonical" href="https://www.imshubh.com/articles/oracle-ace/oracle-flashback-paged-export.html" />
+    <meta property="article:published_time" content="2026-12-24T12:00:00-08:00" />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="One Oracle Export, One Point in Time" />
+    <meta name="twitter:description" content="A resumable export needs a stable database snapshot and a stable cursor. Use one Oracle SCN to keep every page on the same version of the data." />
+    <meta property="og:type" content="article" />
+    <meta property="og:title" content="One Oracle Export, One Point in Time" />
+    <meta property="og:description" content="A resumable export needs a stable database snapshot and a stable cursor. Use one Oracle SCN to keep every page on the same version of the data." />
+    <meta property="og:url" content="https://www.imshubh.com/articles/oracle-ace/oracle-flashback-paged-export.html" />
+    <meta property="og:image" content="https://www.imshubh.com/assets/newsletter/oracle-flashback-paged-export.jpg" />
+    <meta property="article:author" content="Shubham Anandani" />
+    <meta property="article:tag" content="oracle" />
+    <meta property="article:tag" content="sql" />
+    <meta property="article:tag" content="database" />
+    <link rel="alternate" type="application/rss+xml" title="RSS" href="https://www.imshubh.com/rss.xml" />
+    <link rel="alternate" type="application/atom+xml" title="Atom" href="https://www.imshubh.com/atom.xml" />
+    <script type="application/ld+json">{"@context":"https://schema.org","@type":"Article","headline":"One Oracle Export, One Point in Time","datePublished":"2026-12-24T12:00:00-08:00","author":{"@type":"Person","name":"Shubham Anandani","url":"https://www.imshubh.com/"},"image":"https://www.imshubh.com/assets/newsletter/oracle-flashback-paged-export.jpg","description":"A resumable export needs a stable database snapshot and a stable cursor. Use one Oracle SCN to keep every page on the same version of the data.","mainEntityOfPage":{"@type":"WebPage","@id":"https://www.imshubh.com/articles/oracle-ace/oracle-flashback-paged-export.html"}}</script>
+  </head>
+  <body class="blog-page article-page">
+    <header class="site-header"><div class="brand-block"><a class="brand" href="../../#top" aria-label="Home">imshubh<span>.</span></a><p class="brand-tagline">Product leader · IEEE Senior Member · CMU MSE board member</p></div><nav aria-label="Primary navigation"><a href="../../#about">About</a><a href="../../#practice">What I do</a><a href="../../#recognition">Recognition</a><a href="../../#research">Research</a><a href="../../#outcomes">Impact</a><a href="../../#community">Community</a><a href="../../blog.html" class="active">Writing</a><a href="../../#connect">Connect</a></nav><a class="menu-link" href="../../#connect">Connect<span>↗</span></a></header>
+    <main><article class="article-document"><a class="article-back" href="../../blog.html#oracle-ace">← Oracle ACE articles</a>
+      <header class="article-document-header"><p class="kicker">Oracle ACE / Flashback Query</p><h1>One Oracle Export, One Point in Time</h1><p class="article-deck">A resumable export needs a stable database snapshot and a stable cursor. Use one Oracle SCN to keep every page on the same version of the data.</p><div class="article-document-meta"><span>Shubham Anandani</span><span>·</span><time datetime="2026-12-24T12:00:00-08:00">Published December 24, 2026</time><span>·</span><span>3 min read</span></div></header>
+      <div class="article-prose"><p>An export job reads orders 101 and 102, uploads a file and pauses. Someone deletes order 101. The job resumes with OFFSET 2 and gets order 104. Order 103 is still in the database. It never appears in the export.</p>
+<figure style="margin:2em 0"><img src="https://www.imshubh.com/assets/newsletter/oracle-flashback-paged-export.jpg" alt="Deleting row 101 shifts row 103 ahead of the next offset. A fixed SCN and a cursor after 102 return 103 and 104." style="width:100%;height:auto" /><figcaption>Two rows per page, ordered by order ID. Row 101 is deleted after page one.</figcaption></figure>
+<p>Changing the cursor to order_id greater than 102 fixes this particular skip. Now suppose someone changes the amount on order 104 between pages. Your export contains yesterday’s amount for one order and today’s amount for another. Whether that matters depends on what the file promises.</p>
+<h2>Decide what the timestamp on the file means</h2>
+<p>For a live activity feed, the newest value may be exactly what you want. For a financial reconciliation file, I’d want every row to reflect the same database point in time. Under Oracle’s usual READ COMMITTED behavior, each individual query gets a consistent view. Independent page queries can start at different points.</p>
+<p>Oracle Flashback Query lets you name the snapshot explicitly with a system change number, or SCN. Capture it once and persist it with the export ID before you write the first page.</p>
+<pre><code>SELECT DBMS_FLASHBACK.GET_SYSTEM_CHANGE_NUMBER AS export_scn
+FROM dual;</code></pre>
+<h2>Use one SCN and a unique sort key</h2>
+<p>Assume orders has a positive numeric primary key called order_id. Bind the captured SCN on every page and start last_id at zero. Run this on a table for which the export account has the required read and flashback privileges.</p>
+<pre><code>SELECT order_id, customer_id, amount
+FROM orders AS OF SCN :export_scn
+WHERE order_id &gt; :last_id
+ORDER BY order_id
+FETCH FIRST 1000 ROWS ONLY;</code></pre>
+<p>Advance last_id to the final ID actually written. If you join customers to resolve a display name, apply the same AS OF SCN to customers as well. A current customer name joined to historical orders can make a rerun differ even when the orders themselves are frozen.</p>
+<p>For a report ordered by creation time, two orders may share a timestamp. With a non-null created_at, carry both values in the cursor and use the same pair in the sort.</p>
+<pre><code>WHERE created_at &gt; :last_time
+   OR (created_at = :last_time AND order_id &gt; :last_id)
+ORDER BY created_at, order_id</code></pre>
+<h2>What happens if the worker dies after upload?</h2>
+<p>Name each part using the export ID and the incoming cursor. Record the SCN, last emitted key, row count and file checksum in a manifest after the upload is durable. On retry, compare the existing part with the regenerated output before advancing. Appending blindly can duplicate a whole page even when the SQL is correct.</p>
+<h2>A checkpoint can outlive its snapshot</h2>
+<p>An SCN identifies a point in time. It does not reserve the undo Oracle needs to reconstruct it. A busy database may lose the required history while a worker is paused. If the query fails with ORA-01555, taking a fresh SCN for the remaining pages silently changes the meaning of the file.</p>
+<p>Mark that export incomplete. Start a new export with a new SCN and a separate manifest if the original snapshot is unavailable. Before committing to a long resume window, measure the full export under representative write load and discuss undo capacity with the DBA. The recovery window includes time spent waiting for someone to notice the failed job.</p>
+<h2>Sources</h2><ul><li><a href="https://docs.oracle.com/en/database/oracle/oracle-database/19/sqlrf/SELECT.html" target="_blank" rel="noreferrer">Oracle SELECT and row limiting</a></li><li><a href="https://docs.oracle.com/en/database/oracle/oracle-database/19/adfns/flashback.html" target="_blank" rel="noreferrer">Oracle Flashback technology</a></li><li><a href="https://docs.oracle.com/en/database/oracle/oracle-database/19/arpls/DBMS_FLASHBACK.html" target="_blank" rel="noreferrer">DBMS_FLASHBACK reference</a></li></ul></div>
+      <footer class="article-copyright">© 2026 Shubham Anandani. All rights reserved.</footer>
+    </article></main>
+    <footer><a class="brand" href="../../index.html#top">imshubh<span>.</span></a><span>© <span id="year"></span> Shubham Anandani</span><span><a href="../../blog.html">Writing</a> · <a href="https://www.linkedin.com/in/shubhamanandani" target="_blank" rel="noreferrer">LinkedIn ↗</a></span></footer><script src="../../script.js"></script>
+  </body>
+</html>
