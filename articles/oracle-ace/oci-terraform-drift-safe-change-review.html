@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="description" content="A safe review loop for OCI Resource Manager drift detection: establish state, inspect changed resources, classify intent, and plan a controlled…" />
+    <meta name="description" content="A drift report can be correct even when the next Terraform plan shows no change. Compare the last apply, the live resource and the proposed configuration." />
     <title>OCI Terraform Drift: Turn a Detection Run Into a Safe Change Review | imshubh.com</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -14,71 +14,45 @@
     <meta property="article:published_time" content="2026-11-22T12:00:00-08:00" />
     <meta name="twitter:card" content="summary" />
     <meta name="twitter:title" content="OCI Terraform Drift: Turn a Detection Run Into a Safe Change Review" />
-    <meta name="twitter:description" content="A safe review loop for OCI Resource Manager drift detection: establish state, inspect changed resources, classify intent, and plan a controlled…" />
+    <meta name="twitter:description" content="A drift report can be correct even when the next Terraform plan shows no change. Compare the last apply, the live resource and the proposed configuration." />
     <meta property="og:type" content="article" />
     <meta property="og:title" content="OCI Terraform Drift: Turn a Detection Run Into a Safe Change Review" />
-    <meta property="og:description" content="A safe review loop for OCI Resource Manager drift detection: establish state, inspect changed resources, classify intent, and plan a controlled…" />
+    <meta property="og:description" content="A drift report can be correct even when the next Terraform plan shows no change. Compare the last apply, the live resource and the proposed configuration." />
     <meta property="og:url" content="https://www.imshubh.com/articles/oracle-ace/oci-terraform-drift-safe-change-review.html" />
-    <meta property="og:image" content="https://www.imshubh.com/assets/shubham-anandani.jpg" />
+    <meta property="og:image" content="https://www.imshubh.com/assets/newsletter/oracle-oci-drift.jpg" />
     <meta property="article:author" content="Shubham Anandani" />
     <meta property="article:tag" content="oracle" />
     <meta property="article:tag" content="oci" />
     <link rel="alternate" type="application/rss+xml" title="RSS" href="https://www.imshubh.com/rss.xml" />
     <link rel="alternate" type="application/atom+xml" title="Atom" href="https://www.imshubh.com/atom.xml" />
-    <script type="application/ld+json">{"@context":"https://schema.org","@type":"Article","headline":"OCI Terraform Drift: Turn a Detection Run Into a Safe Change Review","datePublished":"2026-11-22T12:00:00-08:00","author":{"@type":"Person","name":"Shubham Anandani","url":"https://www.imshubh.com/"},"image":"https://www.imshubh.com/assets/shubham-anandani.jpg","description":"A safe review loop for OCI Resource Manager drift detection: establish state, inspect changed resources, classify intent, and plan a controlled…","mainEntityOfPage":{"@type":"WebPage","@id":"https://www.imshubh.com/articles/oracle-ace/oci-terraform-drift-safe-change-review.html"}}</script>
+    <script type="application/ld+json">{"@context":"https://schema.org","@type":"Article","headline":"OCI Terraform Drift: Turn a Detection Run Into a Safe Change Review","datePublished":"2026-11-22T12:00:00-08:00","author":{"@type":"Person","name":"Shubham Anandani","url":"https://www.imshubh.com/"},"image":"https://www.imshubh.com/assets/newsletter/oracle-oci-drift.jpg","description":"A drift report can be correct even when the next Terraform plan shows no change. Compare the last apply, the live resource and the proposed configuration.","mainEntityOfPage":{"@type":"WebPage","@id":"https://www.imshubh.com/articles/oracle-ace/oci-terraform-drift-safe-change-review.html"}}</script>
   </head>
   <body class="blog-page article-page">
     <header class="site-header"><div class="brand-block"><a class="brand" href="../../#top" aria-label="Home">imshubh<span>.</span></a><p class="brand-tagline">Product leader · IEEE Senior Member · CMU MSE board member</p></div><nav aria-label="Primary navigation"><a href="../../#about">About</a><a href="../../#practice">What I do</a><a href="../../#recognition">Recognition</a><a href="../../#research">Research</a><a href="../../#outcomes">Impact</a><a href="../../#community">Community</a><a href="../../blog.html" class="active">Writing</a><a href="../../#connect">Connect</a></nav><a class="menu-link" href="../../#connect">Connect<span>↗</span></a></header>
     <main><article class="article-document"><a class="article-back" href="../../blog.html#oracle-ace">← Oracle ACE articles</a>
-      <header class="article-document-header"><p class="kicker">Oracle ACE / field notes</p><h1>OCI Terraform Drift: Turn a Detection Run Into a Safe Change Review</h1><p class="article-deck">A safe review loop for OCI Resource Manager drift detection: establish state, inspect changed resources, classify intent, and plan a controlled reconciliation.</p><div class="article-document-meta"><span>Shubham Anandani</span><span>·</span><time datetime="2026-11-22T12:00:00-08:00">Published November 22, 2026</time><span>·</span><span>5 min read</span></div></header>
-      <div class="article-prose"><h2>Problem</h2>
-<p>Terraform state describes what the last managed operation knew about infrastructure. Console edits, out-of-band automation, and deleted resources can move the live environment away from that record. OCI Resource Manager drift detection compares a stack's known configuration and state with current resources and reports differences. The report is evidence for review, not an instruction to apply changes automatically.</p>
-<figure>
-<img src="../../assets/newsletter/oracle-oci-drift.svg" alt="OCI Resource Manager compares Terraform configuration and recorded state with live resources, then produces a drift report for human review." />
-<figcaption>Detect first, classify the change, and only then decide whether to reconcile.</figcaption>
-</figure>
-<h2>Options and trade-offs</h2>
-<ul>
-<li>
-<strong>Detect all resources:</strong> gives broad coverage when the stack is stable and the review team can handle the result.</li>
-<li>
-<strong>Detect selected resources:</strong> narrows an investigation or reduces noise while validating a particular component.</li>
-<li>
-<strong>Configuration update:</strong> if the live change is intended, update and review the source configuration before applying a plan.</li>
-<li>
-<strong>Revert live state:</strong> if the change is unauthorized or accidental, restore the intended configuration through a controlled operation.</li>
-<li>
-<strong>Import or refresh:</strong> may be appropriate when ownership changed, but requires a state and lifecycle review. Do not use it simply to make a drift report disappear.</li>
-<li>
-<strong>Recommendation:</strong> assign an owner and an intent to every reported difference. Preserve the report, related change record, and reviewed plan together.</li>
-</ul>
-<h2>Minimal working example</h2>
-<p>Start with a Resource Manager stack whose last operation established usable Terraform state. Run drift detection from the console or CLI, then inspect the work request and per-resource results.</p>
-<pre>
-<code>oci resource-manager stack detect-drift \  --stack-id "$STACK_OCID" \  --display-name "monthly-drift-review"</code>
-</pre>
-<p>Review the command against the OCI CLI version in your environment. The operation returns a work request; wait for completion, inspect its logs and resource statuses, and save the result with the stack identifier and review date. For each difference, record the expected owner, the intended state, the change ticket if available, and the next action. Create a normal plan and review it before any apply.</p>
-<h2>Checklist</h2>
-<ul>
-<li>Confirm the stack has state suitable for drift detection.</li>
-<li>Run all-resource or selected-resource detection deliberately.</li>
-<li>Inspect work request status and each affected resource address.</li>
-<li>Classify each change as expected, unauthorized, or unclear.</li>
-<li>Update source configuration or restore live state through review and plan.</li>
-<li>Keep the drift report and reconciliation record for audit.</li>
-<li>Avoid: automatically applying a plan immediately after detection.</li>
-</ul>
-<h2>Where this doesn't apply</h2>
-<p>Unmanaged resources and resources outside the stack's tracked scope are not made governed by a drift run. Establish ownership and state boundaries first.</p>
-<h2>Sources</h2>
-<ul>
-<li>
-<a href="https://docs.oracle.com/en-us/iaas/Content/ResourceManager/Tasks/detect-drift.htm">OCI Resource Manager: Detecting drift in a stack</a>
-</li>
-<li>
-<a href="https://docs.oracle.com/en-us/iaas/Content/ResourceManager/Tasks/list-drift-status.htm">OCI Resource Manager: Listing drift status</a>
-</li>
-</ul></div>
+      <header class="article-document-header"><p class="kicker">Oracle ACE / Resource Manager</p><h1>OCI Terraform Drift: Turn a Detection Run Into a Safe Change Review</h1><p class="article-deck">A drift report can be correct even when the next Terraform plan shows no change. Compare the last apply, the live resource and the proposed configuration.</p><div class="article-document-meta"><span>Shubham Anandani</span><span>·</span><time datetime="2026-11-22T12:00:00-08:00">Published November 22, 2026</time><span>·</span><span>3 min read</span></div></header>
+      <div class="article-prose"><p>A Resource Manager stack reports drift on a subnet. The engineer who owns the stack opens a Terraform plan and sees no change to the tag in question. Both results can be correct. The first thing I’d ask for is the revision used for each comparison.</p>
+<figure style="margin:2em 0"><img src="https://www.imshubh.com/assets/newsletter/oracle-oci-drift.jpg" alt="A subnet was tagged blue at apply and green in OCI. A blue proposal reverts it, green keeps it and red introduces a third value." style="width:100%;height:auto" /><figcaption>Example for one managed freeform tag. Each row starts with the same last apply and live value.</figcaption></figure>
+<h2>Write down three values</h2>
+<p>Suppose the last apply set a freeform tag called lane to blue. During an incident an operator changed it to green in OCI. Later someone updated the Terraform configuration to green, but the stack has yet to apply that revision.</p>
+<p>Drift detection can still report a difference from the last executed baseline. A fresh plan using the proposed configuration can see green in both the live resource and the desired value. The two tools answered different questions. A quiet plan alone tells you very little about who changed the resource.</p>
+<h2>Start with a narrow detection run</h2>
+<p>Use an eligible stack, for example one whose last job was Apply or Import state. Capture the stack OCID, region, last successful job and configuration revision. The example uses a Terraform address from a hypothetical stack. Substitute the exact address from your state, including any module path or instance index.</p>
+<pre><code>oci resource-manager stack detect-drift \
+  --stack-id "$STACK_OCID" \
+  --resource-addresses '["oci_core_subnet.app"]' \
+  --wait-for-state SUCCEEDED</code></pre>
+<p>If the wait times out, inspect the work request before starting another run. A timeout on the client leaves the operation’s outcome unresolved. After successful completion, retrieve the resource details.</p>
+<pre><code>oci resource-manager stack list-resource-drift-details \
+  --stack-id "$STACK_OCID" --all</code></pre>
+<p>Match the resource address, detection time and resource OCID. A successful work request means the operation completed. Read the individual results before declaring anything in sync. A selected-resource run only covers the requested scope.</p>
+<h2>Decide who owns green</h2>
+<p>Look up the subnet update in OCI Audit and correlate the actor and timestamp with the incident record. If green was a temporary routing choice, restoring blue could interrupt recovery. Ask the incident owner when the temporary setting can expire. If green is permanent, capture that decision in the configuration review.</p>
+<p>If the proposed value is red, separate the new change from the incident cleanup. A reviewer expecting a tag correction could otherwise approve a third operating state. Inspect the entire plan for unrelated changes and replacements, especially when the provider version or input variables have also changed.</p>
+<h2>Close the loop with a new baseline</h2>
+<p>Generate the plan from the exact stack inputs you intend to use. If another operator edits the subnet during review, refresh the evidence and plan again. Once the reviewed reconciliation is complete and the stack is eligible, repeat detection for that address. Keep the two reports and the job ID together.</p>
+<p>A recurring difference on the same field often means two systems both believe they own it. Decide which writer should control the field. Ignoring the whole tag map can also hide changes to unrelated tags that Terraform is supposed to manage.</p>
+<h2>Sources</h2><ul><li><a href="https://docs.oracle.com/en-us/iaas/Content/ResourceManager/Tasks/detect-drift.htm" target="_blank" rel="noreferrer">OCI stack drift detection</a></li><li><a href="https://docs.oracle.com/en-us/iaas/tools/oci-cli/latest/oci_cli_docs/cmdref/resource-manager/stack/detect-drift.html" target="_blank" rel="noreferrer">OCI CLI detect-drift</a></li><li><a href="https://docs.oracle.com/en-us/iaas/tools/oci-cli/latest/oci_cli_docs/cmdref/resource-manager/stack/list-resource-drift-details.html" target="_blank" rel="noreferrer">OCI CLI drift details</a></li></ul></div>
       <footer class="article-copyright">© 2026 Shubham Anandani. All rights reserved.</footer>
     </article></main>
     <footer><a class="brand" href="../../index.html#top">imshubh<span>.</span></a><span>© <span id="year"></span> Shubham Anandani</span><span><a href="../../blog.html">Writing</a> · <a href="https://www.linkedin.com/in/shubhamanandani" target="_blank" rel="noreferrer">LinkedIn ↗</a></span></footer><script src="../../script.js"></script>

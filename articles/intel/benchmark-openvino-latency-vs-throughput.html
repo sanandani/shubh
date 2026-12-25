@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="description" content="A repeatable OpenVINO benchmark plan for choosing latency or throughput hints using the same model, inputs, concurrency, and hardware evidence." />
+    <meta name="description" content="Four cameras can hit their combined FPS target while one shows stale frames. Compare OpenVINO hints using frame age at the point of use." />
     <title>Benchmark the Decision, Not Just the Model: OpenVINO Latency vs Throughput | imshubh.com</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -14,74 +14,42 @@
     <meta property="article:published_time" content="2026-11-18T12:00:00-08:00" />
     <meta name="twitter:card" content="summary" />
     <meta name="twitter:title" content="Benchmark the Decision, Not Just the Model: OpenVINO Latency vs Throughput" />
-    <meta name="twitter:description" content="A repeatable OpenVINO benchmark plan for choosing latency or throughput hints using the same model, inputs, concurrency, and hardware evidence." />
+    <meta name="twitter:description" content="Four cameras can hit their combined FPS target while one shows stale frames. Compare OpenVINO hints using frame age at the point of use." />
     <meta property="og:type" content="article" />
     <meta property="og:title" content="Benchmark the Decision, Not Just the Model: OpenVINO Latency vs Throughput" />
-    <meta property="og:description" content="A repeatable OpenVINO benchmark plan for choosing latency or throughput hints using the same model, inputs, concurrency, and hardware evidence." />
+    <meta property="og:description" content="Four cameras can hit their combined FPS target while one shows stale frames. Compare OpenVINO hints using frame age at the point of use." />
     <meta property="og:url" content="https://www.imshubh.com/articles/intel/benchmark-openvino-latency-vs-throughput.html" />
-    <meta property="og:image" content="https://www.imshubh.com/assets/shubham-anandani.jpg" />
+    <meta property="og:image" content="https://www.imshubh.com/assets/newsletter/intel-openvino-benchmark.jpg" />
     <meta property="article:author" content="Shubham Anandani" />
     <meta property="article:tag" content="intel" />
     <link rel="alternate" type="application/rss+xml" title="RSS" href="https://www.imshubh.com/rss.xml" />
     <link rel="alternate" type="application/atom+xml" title="Atom" href="https://www.imshubh.com/atom.xml" />
-    <script type="application/ld+json">{"@context":"https://schema.org","@type":"Article","headline":"Benchmark the Decision, Not Just the Model: OpenVINO Latency vs Throughput","datePublished":"2026-11-18T12:00:00-08:00","author":{"@type":"Person","name":"Shubham Anandani","url":"https://www.imshubh.com/"},"image":"https://www.imshubh.com/assets/shubham-anandani.jpg","description":"A repeatable OpenVINO benchmark plan for choosing latency or throughput hints using the same model, inputs, concurrency, and hardware evidence.","mainEntityOfPage":{"@type":"WebPage","@id":"https://www.imshubh.com/articles/intel/benchmark-openvino-latency-vs-throughput.html"}}</script>
+    <script type="application/ld+json">{"@context":"https://schema.org","@type":"Article","headline":"Benchmark the Decision, Not Just the Model: OpenVINO Latency vs Throughput","datePublished":"2026-11-18T12:00:00-08:00","author":{"@type":"Person","name":"Shubham Anandani","url":"https://www.imshubh.com/"},"image":"https://www.imshubh.com/assets/newsletter/intel-openvino-benchmark.jpg","description":"Four cameras can hit their combined FPS target while one shows stale frames. Compare OpenVINO hints using frame age at the point of use.","mainEntityOfPage":{"@type":"WebPage","@id":"https://www.imshubh.com/articles/intel/benchmark-openvino-latency-vs-throughput.html"}}</script>
   </head>
   <body class="blog-page article-page">
     <header class="site-header"><div class="brand-block"><a class="brand" href="../../#top" aria-label="Home">imshubh<span>.</span></a><p class="brand-tagline">Product leader · IEEE Senior Member · CMU MSE board member</p></div><nav aria-label="Primary navigation"><a href="../../#about">About</a><a href="../../#practice">What I do</a><a href="../../#recognition">Recognition</a><a href="../../#research">Research</a><a href="../../#outcomes">Impact</a><a href="../../#community">Community</a><a href="../../blog.html" class="active">Writing</a><a href="../../#connect">Connect</a></nav><a class="menu-link" href="../../#connect">Connect<span>↗</span></a></header>
     <main><article class="article-document"><a class="article-back" href="../../blog.html#intel">← Intel articles</a>
-      <header class="article-document-header"><p class="kicker">Intel / field notes</p><h1>Benchmark the Decision, Not Just the Model: OpenVINO Latency vs Throughput</h1><p class="article-deck">A repeatable OpenVINO benchmark plan for choosing latency or throughput hints using the same model, inputs, concurrency, and hardware evidence.</p><div class="article-document-meta"><span>Shubham Anandani</span><span>·</span><time datetime="2026-11-18T12:00:00-08:00">Published November 18, 2026</time><span>·</span><span>5 min read</span></div></header>
-      <div class="article-prose"><h2>Problem</h2>
-<p>“The model is faster” can mean several different things: a single request finished sooner, the service completed more requests per second, or a burst had fewer slow outliers. Those are not interchangeable outcomes. OpenVINO performance hints let the application state whether it is optimizing for latency or throughput, then the device selects lower-level settings. The hint is a starting point; the workload measurement is the decision.</p>
-<figure>
-<img src="../../assets/newsletter/intel-openvino-benchmark.svg" alt="A benchmark matrix compares latency and throughput hints across the same model, input set, concurrency, and hardware." />
-<figcaption>Change one performance objective at a time and keep the workload fixed.</figcaption>
-</figure>
-<h2>Options and trade-offs</h2>
-<ul>
-<li>
-<strong>Latency hint:</strong> useful when response time for an individual request is the primary service objective. Measure p50 and p95, not just the fastest run.</li>
-<li>
-<strong>Throughput hint:</strong> useful when requests can run concurrently and total completed work matters. It may use more memory or take longer to load.</li>
-<li>
-<strong>Device selection:</strong> compare the same device and driver first. If AUTO is part of production, benchmark AUTO separately and record which device actually ran.</li>
-<li>
-<strong>Input shape:</strong> use representative shapes and values. A fixed tiny input can hide compilation, memory, and queueing costs.</li>
-<li>
-<strong>Warm-up and repeats:</strong> separate model loading and first inference from steady state, then report a distribution across repeated runs.</li>
-<li>
-<strong>Recommendation:</strong> set a target such as p95 latency under a limit at expected concurrency, or throughput above a target while respecting memory. Pick the hint that meets the service target with margin.</li>
-</ul>
-<h2>Minimal working example</h2>
-<p>Prereqs: a supported OpenVINO installation, a model file, and <code>benchmark_app</code>.</p>
-<p>Run both objectives against the same model and device:</p>
-<pre>
-<code>benchmark_app -m model.xml -d CPU -hint latency -niter 200benchmark_app -m model.xml -d CPU -hint throughput -niter 200</code>
-</pre>
-<p>Repeat with the input shape and concurrency your application actually receives. Keep a small run sheet:</p>
-<pre>
-<code>model, model_sha256, device, driver, openvino_version, hint,input_shape, requests, warmup_runs, measured_runs,load_seconds, p50_ms, p95_ms, items_per_second, peak_memory_mb</code>
-</pre>
-<p>Run each case at least several times on an otherwise quiet host. Record the exact command and benchmark output beside the run sheet. If your service queues requests, run an end-to-end load test too; the benchmark utility cannot account for your API, preprocessing, or network.</p>
-<h2>Checklist</h2>
-<ul>
-<li>Define whether the goal is individual response time or completed work per second.</li>
-<li>Use identical model, inputs, device, and runtime versions for both hints.</li>
-<li>Measure loading, warm-up, steady-state latency percentiles, throughput, and memory.</li>
-<li>Repeat runs and retain raw output with the result summary.</li>
-<li>Recheck after model, driver, runtime, or hardware changes.</li>
-<li>Avoid: comparing a warm run for one hint with a cold run for another.</li>
-</ul>
-<h2>Where this doesn't apply</h2>
-<p>A single benchmark run is not a capacity plan. Production traffic, preprocessing, and queueing can change the outcome, so validate the selected configuration in the full service.</p>
-<h2>Sources</h2>
-<ul>
-<li>
-<a href="https://docs.openvino.ai/2026/openvino-workflow/running-inference/optimize-inference/high-level-performance-hints.html">OpenVINO high-level performance hints</a>
-</li>
-<li>
-<a href="https://docs.openvino.ai/2026/get-started/learn-openvino/openvino-samples/benchmark-tool.html">OpenVINO benchmark tool</a>
-</li>
-</ul></div>
+      <header class="article-document-header"><p class="kicker">Intel / OpenVINO</p><h1>Benchmark the Decision, Not Just the Model: OpenVINO Latency vs Throughput</h1><p class="article-deck">Four cameras can hit their combined FPS target while one shows stale frames. Compare OpenVINO hints using frame age at the point of use.</p><div class="article-document-meta"><span>Shubham Anandani</span><span>·</span><time datetime="2026-11-18T12:00:00-08:00">Published November 18, 2026</time><span>·</span><span>3 min read</span></div></header>
+      <div class="article-prose"><p>Four cameras send ten frames a second to an Intel CPU. The service completes forty inferences a second. One camera still shows a forklift half a second after it has left the loading bay. Switching OpenVINO to the throughput hint might improve the number on the dashboard while leaving the operator with the same problem.</p>
+<figure style="margin:2em 0"><img src="https://www.imshubh.com/assets/newsletter/intel-openvino-benchmark.jpg" alt="At ten frames per second, six frames queued on camera D represent 600 milliseconds of arrivals." style="width:100%;height:auto" /><figcaption>Illustrative queue snapshot at 10 FPS per camera. Actual wait depends on how quickly the queue drains.</figcaption></figure>
+<h2>Count frames that arrive in time</h2>
+<p>Suppose the display needs an overlay within 250 ms of capture. Six frames on a 10 FPS stream represent about 600 ms of arrivals. To measure actual delay, carry a camera ID, frame sequence and capture timestamp through the callback. Record when inference starts, when it completes and when the display accepts the result.</p>
+<p>Use a common monotonic clock for local intervals. With unsynchronized cameras, use host receipt as the starting point and label the missing transport time.</p>
+<h2>Establish a runtime baseline</h2>
+<p>Use the same OpenVINO IR, precision, input shape and CPU allocation for both runs. With benchmark_app installed, run each hint explicitly. Keep the reported streams and request count beside the throughput result.</p>
+<pre><code>benchmark_app -m detector.xml -d CPU -hint latency -t 60
+benchmark_app -m detector.xml -d CPU -hint throughput -t 60</code></pre>
+<p>The hint influences how the device schedules work. A throughput configuration can use more parallel requests and memory. A loop that calls synchronous inference on one frame at a time may never supply that parallelism. Use the same asynchronous submission path as production for the next comparison.</p>
+<h2>Replay the gaps between frames</h2>
+<p>Record a minute of arrival times, including a burst when a camera reconnects. Replay arrivals on schedule even when the previous request is still running. Waiting for each completion before sending the next frame quietly reduces load whenever the service slows down.</p>
+<p>For each hint, compare a shared FIFO with one pending slot per camera. In the second version, replace an older waiting frame with the newest arrival and take turns across cameras. Leave in-flight requests alone. When callbacks finish out of sequence, discard any result older than the last frame already displayed for that camera.</p>
+<pre><code>age_ms = (display_ns - capture_ns) / 1_000_000
+queue_ms = (start_ns - arrival_ns) / 1_000_000
+on_time_fraction = displayed_within_budget / frames_received</code></pre>
+<h2>A fast percentile can hide dropped work</h2>
+<p>If a camera sends 600 frames and you display 420 on time, 30 late and drop 150, its on-time fraction is 70%. Keep a separate count for replacements, late results and frames still pending at the cutoff. Drain the replay before closing the totals.</p>
+<p>I’d choose the configuration with the best worst-camera on-time fraction within the memory budget. For an inspection line where every item needs a decision, replacing frames could erase the only view of a defect. Keep the complete queue there and use the same replay to find the input rate the line can sustain.</p>
+<h2>Sources</h2><ul><li><a href="https://docs.openvino.ai/2026/openvino-workflow/running-inference/optimize-inference/high-level-performance-hints.html" target="_blank" rel="noreferrer">OpenVINO performance hints</a></li><li><a href="https://docs.openvino.ai/2026/get-started/learn-openvino/openvino-samples/benchmark-tool.html" target="_blank" rel="noreferrer">OpenVINO benchmark tool</a></li></ul></div>
       <footer class="article-copyright">© 2026 Shubham Anandani. All rights reserved.</footer>
     </article></main>
     <footer><a class="brand" href="../../index.html#top">imshubh<span>.</span></a><span>© <span id="year"></span> Shubham Anandani</span><span><a href="../../blog.html">Writing</a> · <a href="https://www.linkedin.com/in/shubhamanandani" target="_blank" rel="noreferrer">LinkedIn ↗</a></span></footer><script src="../../script.js"></script>

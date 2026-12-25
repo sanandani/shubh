@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="description" content="A staged rollout for replacing deployment secrets with federated workload identity, including issuer, subject, audience, permissions, and rollback checks." />
+    <meta name="description" content="Adding a GitHub environment can change the subject Microsoft Entra sees. Trace a deployment through branch rules, token exchange and Azure RBAC." />
     <title>Workload Identity Rollouts: Prove the Trust Boundary Before Removing Secrets | imshubh.com</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -14,69 +14,43 @@
     <meta property="article:published_time" content="2026-11-19T12:00:00-08:00" />
     <meta name="twitter:card" content="summary" />
     <meta name="twitter:title" content="Workload Identity Rollouts: Prove the Trust Boundary Before Removing Secrets" />
-    <meta name="twitter:description" content="A staged rollout for replacing deployment secrets with federated workload identity, including issuer, subject, audience, permissions, and rollback checks." />
+    <meta name="twitter:description" content="Adding a GitHub environment can change the subject Microsoft Entra sees. Trace a deployment through branch rules, token exchange and Azure RBAC." />
     <meta property="og:type" content="article" />
     <meta property="og:title" content="Workload Identity Rollouts: Prove the Trust Boundary Before Removing Secrets" />
-    <meta property="og:description" content="A staged rollout for replacing deployment secrets with federated workload identity, including issuer, subject, audience, permissions, and rollback checks." />
+    <meta property="og:description" content="Adding a GitHub environment can change the subject Microsoft Entra sees. Trace a deployment through branch rules, token exchange and Azure RBAC." />
     <meta property="og:url" content="https://www.imshubh.com/articles/microsoft/workload-identity-rollouts-prove-the-trust-boundary.html" />
-    <meta property="og:image" content="https://www.imshubh.com/assets/shubham-anandani.jpg" />
+    <meta property="og:image" content="https://www.imshubh.com/assets/newsletter/microsoft-workload-identity.jpg" />
     <meta property="article:author" content="Shubham Anandani" />
     <meta property="article:tag" content="microsoft" />
     <link rel="alternate" type="application/rss+xml" title="RSS" href="https://www.imshubh.com/rss.xml" />
     <link rel="alternate" type="application/atom+xml" title="Atom" href="https://www.imshubh.com/atom.xml" />
-    <script type="application/ld+json">{"@context":"https://schema.org","@type":"Article","headline":"Workload Identity Rollouts: Prove the Trust Boundary Before Removing Secrets","datePublished":"2026-11-19T12:00:00-08:00","author":{"@type":"Person","name":"Shubham Anandani","url":"https://www.imshubh.com/"},"image":"https://www.imshubh.com/assets/shubham-anandani.jpg","description":"A staged rollout for replacing deployment secrets with federated workload identity, including issuer, subject, audience, permissions, and rollback checks.","mainEntityOfPage":{"@type":"WebPage","@id":"https://www.imshubh.com/articles/microsoft/workload-identity-rollouts-prove-the-trust-boundary.html"}}</script>
+    <script type="application/ld+json">{"@context":"https://schema.org","@type":"Article","headline":"Workload Identity Rollouts: Prove the Trust Boundary Before Removing Secrets","datePublished":"2026-11-19T12:00:00-08:00","author":{"@type":"Person","name":"Shubham Anandani","url":"https://www.imshubh.com/"},"image":"https://www.imshubh.com/assets/newsletter/microsoft-workload-identity.jpg","description":"Adding a GitHub environment can change the subject Microsoft Entra sees. Trace a deployment through branch rules, token exchange and Azure RBAC.","mainEntityOfPage":{"@type":"WebPage","@id":"https://www.imshubh.com/articles/microsoft/workload-identity-rollouts-prove-the-trust-boundary.html"}}</script>
   </head>
   <body class="blog-page article-page">
     <header class="site-header"><div class="brand-block"><a class="brand" href="../../#top" aria-label="Home">imshubh<span>.</span></a><p class="brand-tagline">Product leader · IEEE Senior Member · CMU MSE board member</p></div><nav aria-label="Primary navigation"><a href="../../#about">About</a><a href="../../#practice">What I do</a><a href="../../#recognition">Recognition</a><a href="../../#research">Research</a><a href="../../#outcomes">Impact</a><a href="../../#community">Community</a><a href="../../blog.html" class="active">Writing</a><a href="../../#connect">Connect</a></nav><a class="menu-link" href="../../#connect">Connect<span>↗</span></a></header>
     <main><article class="article-document"><a class="article-back" href="../../blog.html#microsoft">← Microsoft articles</a>
-      <header class="article-document-header"><p class="kicker">Microsoft / field notes</p><h1>Workload Identity Rollouts: Prove the Trust Boundary Before Removing Secrets</h1><p class="article-deck">A staged rollout for replacing deployment secrets with federated workload identity, including issuer, subject, audience, permissions, and rollback checks.</p><div class="article-document-meta"><span>Shubham Anandani</span><span>·</span><time datetime="2026-11-19T12:00:00-08:00">Published November 19, 2026</time><span>·</span><span>5 min read</span></div></header>
-      <div class="article-prose"><h2>Problem</h2>
-<p>Replacing a stored deployment secret with workload identity sounds like a credential cleanup. In practice it changes the trust boundary: an external identity provider presents a token, Microsoft Entra validates a configured federated credential, and the workload receives an access token for the target resource. A mismatch in issuer, subject, or audience should fail closed. A broad match can authorize more workflows than intended.</p>
-<figure>
-<img src="../../assets/newsletter/microsoft-workload-identity.svg" alt="A CI workload exchanges a signed identity token with Microsoft Entra, which checks issuer, subject, and audience before issuing a short-lived access token." />
-<figcaption>Federation is a precise trust rule. Keep every matching claim deliberate.</figcaption>
-</figure>
-<h2>Options and trade-offs</h2>
-<ul>
-<li>
-<strong>Managed identity:</strong> fits supported workloads running on Azure and keeps credential handling with the platform.</li>
-<li>
-<strong>Federated credential:</strong> fits supported external workloads such as CI or Kubernetes. It removes a long-lived secret but makes issuer and claim matching part of the access policy.</li>
-<li>
-<strong>Client secret or certificate:</strong> may still be needed for unsupported flows, but requires secure storage, rotation, and incident response.</li>
-<li>
-<strong>Scope:</strong> constrain the subject to the exact repository, branch, environment, or service identity required. Match the expected audience and issuer exactly.</li>
-<li>
-<strong>Permissions:</strong> identity proves who is requesting a token; Azure role assignments and application permissions still decide what that identity can do.</li>
-<li>
-<strong>Rollout:</strong> test a read-only path first, compare the resulting permissions, then move one deployment at a time. Retain a time-bounded rollback credential until the federated path is observed in production.</li>
-</ul>
-<h2>Minimal working example</h2>
-<p>For a GitHub Actions deployment to Azure, start with a federated identity credential that matches the repository and protected environment used by the workflow. The exact subject format depends on the identity provider configuration; copy the emitted claims from a controlled run rather than guessing.</p>
-<pre>
-<code>permissions:  contents: read  id-token: writejobs:  deploy:    environment: production    steps:      - uses: actions/checkout@v4      - name: Sign in with federated identity        uses: azure/login@v2        with:          client-id: ${{ secrets.AZURE_CLIENT_ID }}          tenant-id: ${{ secrets.AZURE_TENANT_ID }}          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}</code>
-</pre>
-<p>The IDs above identify the app, tenant, and subscription; they are not credentials. Configure the Entra federated credential for the workflow's issuer, subject, and audience, then grant the identity only the deployment permissions it needs. Check sign-in logs and attempt an out-of-scope workflow to confirm the trust rule rejects it.</p>
-<h2>Checklist</h2>
-<ul>
-<li>Record expected issuer, subject, and audience before configuring trust.</li>
-<li>Use a protected deployment environment and narrow subject matching.</li>
-<li>Grant least privilege independently of the authentication change.</li>
-<li>Test both the intended workflow and a nearby workflow that must be denied.</li>
-<li>Observe sign-in logs and deployment results before removing the old secret.</li>
-<li>Document rollback ownership and the date the temporary credential will be deleted.</li>
-</ul>
-<h2>Where this doesn't apply</h2>
-<p>Federation is not supported for every identity provider and workload combination. Confirm the supported flow for the target platform and token issuer before planning secret removal.</p>
-<h2>Sources</h2>
-<ul>
-<li>
-<a href="https://learn.microsoft.com/en-us/entra/workload-id/workload-identity-federation">Microsoft Entra workload identity federation</a>
-</li>
-<li>
-<a href="https://docs.github.com/en/actions/concepts/security/openid-connect">GitHub Actions OpenID Connect</a>
-</li>
-</ul></div>
+      <header class="article-document-header"><p class="kicker">Microsoft / Entra federation</p><h1>Workload Identity Rollouts: Prove the Trust Boundary Before Removing Secrets</h1><p class="article-deck">Adding a GitHub environment can change the subject Microsoft Entra sees. Trace a deployment through branch rules, token exchange and Azure RBAC.</p><div class="article-document-meta"><span>Shubham Anandani</span><span>·</span><time datetime="2026-11-19T12:00:00-08:00">Published November 19, 2026</time><span>·</span><span>3 min read</span></div></header>
+      <div class="article-prose"><p>A deployment works from main. You add an approval step by assigning the job to the production environment. The reviewer approves it, the runner starts, and Azure login fails. Nobody changed a role assignment. The line that changed who could approve the job also changed what the job calls itself.</p>
+<figure style="margin:2em 0"><img src="https://www.imshubh.com/assets/newsletter/microsoft-workload-identity.jpg" alt="GitHub checks branch access before the job starts. Entra checks token claims. Azure checks the resource operation." style="width:100%;height:auto" /><figcaption>Each row points to a different place to look for evidence.</figcaption></figure>
+<h2>Compare the two subjects</h2>
+<p>For a repository using GitHub’s name-based default subject, these are examples of the subject before and after the environment is added.</p>
+<pre><code>repo:team/catalog:ref:refs/heads/main
+repo:team/catalog:environment:production</code></pre>
+<p>The second string says nothing about main. Two branches that can reach the same environment can present the same subject. If the original trust rule was meant to restrict production to main, move that restriction into the environment’s deployment branch rules before trusting the environment subject.</p>
+<p>Treat those two strings as examples. GitHub also supports subjects with immutable owner and repository IDs and customized subject templates. Check the repository’s actual format, including capitalization and escaping. Never print a bearer token to diagnose a mismatch.</p>
+<h2>Inspect the other side of the exchange</h2>
+<p>For a user-assigned managed identity, use an administrator’s read session to list its federated credentials. The following Azure CLI query limits the output to the matching fields and the credential name.</p>
+<pre><code>az identity federated-credential list \
+  --resource-group "$GROUP" --identity-name "$IDENTITY" \
+  --query '[].{rule:name,issuer:issuer,subject:subject,aud:audiences}' \
+  --output json</code></pre>
+<p>Compare the issuer with GitHub’s OIDC issuer, the full subject with the job context and the audience with the value requested by the login action. In Azure public cloud the usual audience is api://AzureADTokenExchange. An app registration holds its credentials in a different place. Confirm which client ID the workflow actually selects before editing anything.</p>
+<h2>Make the first successful login useful</h2>
+<p>Use a staging environment with the same branch restrictions. Give only the login job id-token write permission. After federation succeeds, read one named resource with the intended identity and log the subscription and resource ID. A successful subscription listing alone can hide a missing permission on the target.</p>
+<p>Run a second job from a branch outside the allowlist. It should stop before the runner gets a chance to request credentials. Separately, use a permitted staging job with a different, untrusted environment subject to exercise the Entra rejection. A blocked branch never reached Entra, so it cannot establish that the credential match is narrow enough.</p>
+<h2>Retire the old route</h2>
+<p>During a cutover, the old branch credential may still allow a job without the environment to sign in. Inventory callers, migrate them and remove that credential once the protected path works. Repeat the old login in staging and record the denial. Otherwise the approval step can remain optional even though the new workflow looks correct.</p>
+<h2>Sources</h2><ul><li><a href="https://docs.github.com/en/actions/reference/security/oidc" target="_blank" rel="noreferrer">GitHub OIDC subject formats</a></li><li><a href="https://learn.microsoft.com/en-us/entra/workload-id/workload-identity-federation-create-trust-user-assigned-managed-identity" target="_blank" rel="noreferrer">Microsoft Entra federated credentials</a></li></ul></div>
       <footer class="article-copyright">© 2026 Shubham Anandani. All rights reserved.</footer>
     </article></main>
     <footer><a class="brand" href="../../index.html#top">imshubh<span>.</span></a><span>© <span id="year"></span> Shubham Anandani</span><span><a href="../../blog.html">Writing</a> · <a href="https://www.linkedin.com/in/shubhamanandani" target="_blank" rel="noreferrer">LinkedIn ↗</a></span></footer><script src="../../script.js"></script>
