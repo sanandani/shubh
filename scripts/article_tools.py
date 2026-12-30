@@ -535,7 +535,24 @@ def make_content_absolute(content: str, page_url: str) -> str:
         elif not absolute_url(value):
             value = urljoin(page_url, value)
         return f"{prefix}{quote}{value}{quote}"
-    return re.sub(r'((?:href|src)\s*=\s*)([\"\'])(.*?)\2', fix, content, flags=re.I)
+    # Only rewrite attributes in real tags. Shell examples can contain src= too.
+    class FeedTags(HTMLParser):
+        def handle_starttag(self, tag, attrs):
+            if any(name in ("href", "src") for name, _ in attrs):
+                line, column = self.getpos()
+                raw = self.get_starttag_text()
+                offset = lines[line - 1] + column
+                tags.append((offset, raw))
+
+    lines = [0] + [m.end() for m in re.finditer(r"\n", content)]
+    tags = []
+    parser = FeedTags()
+    parser.feed(content)
+    parser.close()
+    for offset, raw in reversed(tags):
+        updated = re.sub(r"""(\s(?:href|src)\s*=\s*)(["'])(.*?)\2""", fix, raw, flags=re.I)
+        content = content[:offset] + updated + content[offset + len(raw):]
+    return content
 
 
 def write_rss_with_cdata(element: ET.Element, path: Path) -> None:

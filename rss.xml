@@ -313,7 +313,7 @@ COPY package.json package-lock.json ./
 RUN --mount=type=secret,id=npmrc,target=/root/.npmrc,required=true \
     npm ci --ignore-scripts --no-audit --no-fund --cache=/tmp/npm-check</code></pre>
 <pre><code>docker buildx build --target deps --no-cache-filter deps \
-  --secret id=npmrc,src="https://www.imshubh.com/articles/docker/$CI_NPMRC" \
+  --secret "id=npmrc,src=$CI_NPMRC" \
   --progress=plain .</code></pre>
 <p>Set CI_NPMRC to the path of the file. Use a base image with an empty /tmp/npm-check directory. There’s deliberately no persistent cache mount here. Pick a fixture whose lockfile contains a private tarball that anonymous clients cannot read. A public dependency, a workspace link or a mirror with its own credentials defeats the exercise.</p>
 <h2>Run the negative case first</h2>
